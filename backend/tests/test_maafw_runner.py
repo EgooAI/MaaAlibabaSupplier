@@ -639,10 +639,15 @@ def test_native_input_propagates_missing_send_button(native_pipeline):
 def test_native_send_test_send_with_persisted_overrides(native_pipeline):
     native = native_pipeline
     controller = native.controller
-    pixels = native.templates["Chat/按钮_发送_可用.png"]
-    height, width = pixels.shape[:2]
-    controller.frame[620:620 + height, 650:650 + width] = pixels
-    for text, send, count in (("first", True, 2), ("test", False, 3), ("last", True, 5)):
+    for text, send, count, version in (
+        ("first", True, 2, "v2609"),
+        ("test", False, 3, "v2611"),
+        ("last", True, 5, "v2611"),
+    ):
+        controller.frame.fill(0)
+        pixels = native.templates[f"Chat/{version}/按钮_发送_可用.png"]
+        height, width = pixels.shape[:2]
+        controller.frame[620:620 + height, 650:650 + width] = pixels
         # Persist each override to expose omissions even across shared contexts.
         assert native.resource.override_pipeline(runner.chat_input_override(text, send=send))
         detail = native.tasker.post_task("ChatInput").wait().get()
@@ -655,7 +660,7 @@ def test_native_send_test_send_with_persisted_overrides(native_pipeline):
 def test_native_paste_failure_stops_before_send_without_replay(native_pipeline):
     native = native_pipeline
     controller = native.controller
-    pixels = native.templates["Chat/按钮_发送_可用.png"]
+    pixels = native.templates["Chat/v2609/按钮_发送_可用.png"]
     height, width = pixels.shape[:2]
     controller.frame[620:620 + height, 650:650 + width] = pixels
     controller.paste_ok = False
@@ -669,8 +674,10 @@ def test_native_paste_failure_stops_before_send_without_replay(native_pipeline):
 
 @pytest.mark.parametrize("entry,controls", [
     ("Diagnostics_ChatInput", [
-        ("Chat/按钮_发送_禁用.png", 650, 620),
-        ("Chat/按钮_发送_可用.png", 650, 620),
+        ("Chat/v2609/按钮_发送_禁用.png", 650, 620),
+        ("Chat/v2609/按钮_发送_可用.png", 650, 620),
+        ("Chat/v2611/按钮_发送_禁用.png", 650, 620),
+        ("Chat/v2611/按钮_发送_可用.png", 650, 620),
     ]),
     ("Diagnostics_ContactSearch", [
         ("Contact/联系人_清除搜索.png", 240, 40),
@@ -702,7 +709,7 @@ def test_native_diagnostics_are_read_only_and_preserve_sending(native_pipeline, 
         }
 
     controller.frame.fill(0)
-    pixels = native.templates["Chat/按钮_发送_可用.png"]
+    pixels = native.templates["Chat/v2609/按钮_发送_可用.png"]
     height, width = pixels.shape[:2]
     controller.frame[620:620 + height, 650:650 + width] = pixels
     detail = native.tasker.post_task(

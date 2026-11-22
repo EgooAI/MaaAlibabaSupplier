@@ -13,9 +13,11 @@
             "type": "TemplateMatch",
             "param": {
                 "template": [
-                    "Chat/按钮_发送_禁用.png",
-                    "Chat/按钮_发送_可用.png"
-                ], // 二者匹配其一
+                    "Chat/v2609/按钮_发送_禁用.png",
+                    "Chat/v2609/按钮_发送_可用.png",
+                    "Chat/v2611/按钮_发送_禁用.png",
+                    "Chat/v2611/按钮_发送_可用.png"
+                ], // 匹配其一
                 "roi": [
                     616,
                     579,
@@ -47,7 +49,9 @@
             "type": "Custom",
             "param": {
                 "custom_action": "PasteChatText",
-                "custom_action_param": {"text": ""}
+                "custom_action_param": {
+                    "text": ""
+                }
             }
         },
         "next": []
@@ -80,7 +84,8 @@
             "type": "TemplateMatch",
             "param": {
                 "template": [
-                    "Chat/按钮_发送_可用.png"
+                    "Chat/v2609/按钮_发送_可用.png",
+                    "Chat/v2611/按钮_发送_可用.png"
                 ],
                 "roi": [
                     616,

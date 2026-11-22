@@ -208,7 +208,7 @@ def test_native_paste_callback_retains_outer_guard_without_reacquiring_locks(nat
     from backend.app.shared.backend import paste_text_action
 
     token, native = native_binding
-    pixels = native.templates["Chat/按钮_发送_可用.png"]
+    pixels = native.templates["Chat/v2609/按钮_发送_可用.png"]
     height, width = pixels.shape[:2]
     native.controller.frame[620:620 + height, 650:650 + width] = pixels
     caller = get_ident()
@@ -231,12 +231,19 @@ def test_native_paste_callback_retains_outer_guard_without_reacquiring_locks(nat
     assert native.controller.texts == native.controller.keys == []
 
 
-@pytest.mark.parametrize("button", ["enabled", "disabled", "missing", "click_failed"])
-def test_native_send_only_recognizes_button_without_typing(native_binding, button):
+@pytest.mark.parametrize("version,button", [
+    ("v2609", "enabled"),
+    ("v2609", "disabled"),
+    ("v2611", "enabled"),
+    ("v2611", "disabled"),
+    ("v2609", "missing"),
+    ("v2609", "click_failed"),
+])
+def test_native_send_only_recognizes_button_without_typing(native_binding, version, button):
     token, native = native_binding
     controller = native.controller
     if button != "missing":
-        template = "Chat/按钮_发送_禁用.png" if button == "disabled" else "Chat/按钮_发送_可用.png"
+        template = f"Chat/{version}/按钮_发送_禁用.png" if button == "disabled" else f"Chat/{version}/按钮_发送_可用.png"
         pixels = native.templates[template]
         height, width = pixels.shape[:2]
         controller.frame[620:620 + height, 650:650 + width] = pixels
@@ -255,7 +262,7 @@ def test_native_send_only_recognizes_button_without_typing(native_binding, butto
 
 def test_native_disabled_send_node_cannot_be_executed_as_entry_action(native_pipeline):
     native = native_pipeline
-    pixels = native.templates["Chat/按钮_发送_可用.png"]
+    pixels = native.templates["Chat/v2609/按钮_发送_可用.png"]
     height, width = pixels.shape[:2]
     native.controller.frame[620:620 + height, 650:650 + width] = pixels
     detail = native.tasker.post_task("ChatInput_SendOnly", {
