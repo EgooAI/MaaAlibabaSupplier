@@ -84,9 +84,9 @@ def _cleanup_runtime():
     background = sys.modules.get("backend.app.background")
     if background is not None:
         background.shutdown_background()
-    sweep = sys.modules.get("backend.app.shared.backend.card_sweep_service")
+    sweep = sys.modules.get("backend.app.shared.backend.customer_sweep_service")
     if sweep is not None:
-        sweep.stop_card_sweep_service()
+        sweep.stop_customer_sweep_service()
 
     outbox = sys.modules.get("backend.app.shared.backend.outbox_service")
     if outbox is not None:

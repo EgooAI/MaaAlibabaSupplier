@@ -33,12 +33,12 @@ describe("background business evidence", () => {
     expect(runtimeStatus([runtimeResource({ state: "completed" })])).toMatchObject({ state: "completed", color: "default" });
   });
 
-  it.each(["im-source-check", "card-sweep"])("excludes ended %s objects after restart without dropping history", (prefix) => {
+  it.each(["im-source-check", "customer-sweep"])("excludes ended %s objects after restart without dropping history", (prefix) => {
     const old = runtimeResource({ name: `${prefix}-old`, started_at: 10, state: "failed", last_error: "previous object failure" });
     const current = runtimeResource({ name: `${prefix}-new`, started_at: 20, state: "waiting" });
     const resources = [old, current];
     const snapshot = statusSnapshot({ background: backgroundStatus({ runtime: { closing: false, observed_at: 180, resources } }) });
-    expect(serviceSummaries(snapshot).find((service) => service.id === (prefix === "card-sweep" ? "cards" : "sync"))?.resources).toEqual([current]);
+    expect(serviceSummaries(snapshot).find((service) => service.id === (prefix === "customer-sweep" ? "customers" : "sync"))?.resources).toEqual([current]);
     expect(runtimeRows(resources).map((row) => row.instanceLabel)).toEqual(["历史实例", "活动实例"]);
     expect(latestResources([old, { ...current, state: "stopped" }])).toEqual([{ ...current, state: "stopped" }]);
   });
@@ -46,14 +46,14 @@ describe("background business evidence", () => {
   it.each([
     { alive: false, stopping: true, phase: "stopped", last_error: null, expected: "stopped" },
     { alive: true, stopping: true, phase: "waiting", last_error: null, expected: "stopping" },
-    { alive: true, stopping: false, phase: "waiting", last_error: "scan failed", expected: "failed" },
+    { alive: true, stopping: false, phase: "waiting", last_error: "sweep failed", expected: "failed" },
     { alive: true, stopping: false, phase: "waiting", last_error: null, expected: "waiting" },
-    { alive: true, stopping: false, phase: "sweeping", last_error: "previous scan failed", expected: "running" },
-  ])("reports card state $expected from lifecycle and errors, not unenriched counts", ({ expected, ...worker }) => {
-    const snapshot = statusSnapshot({ workers: { "card-sweep": workerObservation({ targets: 13, enriched: 2, failed: 11, ...worker }) } });
-    const card = serviceSummaries(snapshot).find((service) => service.id === "cards")!;
-    expect(card.status.state).toBe(expected);
-    expect(card.details).toContain("已富化 2 · 未富化 11");
+    { alive: true, stopping: false, phase: "sweeping", last_error: "previous sweep failed", expected: "running" },
+  ])("reports customer state $expected from lifecycle and errors, not visit counters", ({ expected, ...worker }) => {
+    const snapshot = statusSnapshot({ workers: { "customer-sweep": workerObservation({ targets: 13, visited: 2, ...worker }) } });
+    const customer = serviceSummaries(snapshot).find((service) => service.id === "customers")!;
+    expect(customer.status.state).toBe(expected);
+    expect(customer.details).toContain("目标联系人 13 · 已访问 2");
   });
 
   it("keeps admission blocking, waiting, stopping and stopped distinct from business queuing", () => {
@@ -70,8 +70,8 @@ describe("background business evidence", () => {
 
   it.each(["selecting", "sweeping"])("shows current-context %s before targets are available", (phase) => {
     const worker = workerObservation({ phase, targets: null, context: connectionSnapshot.account });
-    const summary = (observation: typeof worker) => serviceSummaries(statusSnapshot({ workers: { "card-sweep": observation } })).find((service) => service.id === "cards")!;
-    expect(summary(worker).status).toMatchObject({ state: "running", label: "补全中" });
+    const summary = (observation: typeof worker) => serviceSummaries(statusSnapshot({ workers: { "customer-sweep": observation } })).find((service) => service.id === "customers")!;
+    expect(summary(worker).status).toMatchObject({ state: "running", label: "巡检中" });
     expect(summary({ ...worker, context: null }).status.state).toBe("unknown");
     expect(summary({ ...worker, phase: "waiting", last_error: "selection failed" }).status.state).toBe("failed");
   });
@@ -126,7 +126,7 @@ describe("background business evidence", () => {
   it("keeps unavailable data unknown without hiding unaffected observations", () => {
     const snapshot = statusSnapshot({
       source: connectionSnapshot.source,
-      workers: { "card-sweep": workerObservation({ targets: null, visited: null, enriched: null, failed: null }) },
+      workers: { "customer-sweep": workerObservation({ targets: null, visited: null }) },
       background: backgroundStatus({ errors: { outbox: "database unavailable", update: "updater unavailable" } }),
     });
     const services = serviceSummaries(snapshot);
@@ -136,7 +136,7 @@ describe("background business evidence", () => {
       expect(service.status.state).toBe("unknown");
       expect(service.details.join()).not.toContain(" 0");
     }
-    expect(services.find((service) => service.id === "cards")?.details.join()).toContain("已富化 未提供");
+    expect(services.find((service) => service.id === "customers")?.details.join()).toContain("目标联系人 未提供");
     expect(services.find((service) => service.id === "crm")?.status.label).toBe("未启动或未登记");
     const legacy = serviceSummaries(statusSnapshot());
     expect(legacy.every((service) => service.status.state === "unknown")).toBe(true);

@@ -114,12 +114,12 @@ def _background_snapshot(context) -> dict:
 
 def _scoped_workers(context) -> dict:
     workers = status_mod.observe_workers()
-    for name in ("outbox-verifier", "card-sweep"):
+    for name in ("outbox-verifier", "customer-sweep"):
         worker = workers.get(name)
         if worker is not None and worker.get("context") != context.to_dict():
             worker = {**worker, "context": None, "pending": None, "last_error": None}
-            if name == "card-sweep":
-                worker.update(targets=None, visited=None, enriched=None, failed=None, last_sweep_at=None)
+            if name == "customer-sweep":
+                worker.update(targets=None, visited=None, last_run_at=None)
             workers[name] = worker
     return workers
 

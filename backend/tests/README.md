@@ -66,7 +66,7 @@ not an operating-system sandbox.
 coalescing, readiness deferral and recovery, cancellation, bounded joins including
 Future callbacks, account-context isolation, and cleanup after partial startup.
 `test_agent_lifecycle.py` mocks the native Agent server and verifies signal shutdown
-and startup-failure cleanup. Sync, card-sweep, updater and experiment suites exercise
+and startup-failure cleanup. Sync, customer-sweep, updater and experiment suites exercise
 their domain-specific shutdown and persistence behavior through the same runtime.
 
 `test_execution_service.py` replaces the process spawn boundary and covers the

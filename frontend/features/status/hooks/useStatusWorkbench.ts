@@ -16,7 +16,6 @@ interface WorkbenchScope {
   refreshAfterAction: () => Promise<boolean>;
   creatingTask: boolean;
   testingNode: boolean;
-  sweepingCards: boolean;
 }
 
 export function useStatusWorkbench() {
@@ -26,7 +25,6 @@ export function useStatusWorkbench() {
   const [refreshing, setRefreshing] = useState(false);
   const [creatingTask, setCreatingTask] = useState(false);
   const [testingNode, setTestingNode] = useState<NodeTestEntry>();
-  const [sweepingCards, setSweepingCards] = useState(false);
   const [lastFailure, setLastFailure] = useState<{ at: number; message: string }>();
   const lifecycle = useRef<WorkbenchScope | null>(null);
   const refresh = useCallback(() => lifecycle.current?.refresh() ?? Promise.resolve(false), []);
@@ -47,7 +45,6 @@ export function useStatusWorkbench() {
         isCurrent: () => !cancelled && lifecycle.current === scope && accountSession.get().generation === scope.generation,
         creatingTask: false,
         testingNode: false,
-        sweepingCards: false,
         refresh() {
           if (!scope.isCurrent() || document.hidden) return Promise.resolve(false);
           if (inFlight) return inFlight;
@@ -98,7 +95,6 @@ export function useStatusWorkbench() {
       setRefreshing(false);
       setCreatingTask(false);
       setTestingNode(undefined);
-      setSweepingCards(false);
       void scope.refresh();
     };
     const unsubscribe = accountSession.subscribe(() => {
@@ -162,27 +158,5 @@ export function useStatusWorkbench() {
     }
   }
 
-  async function sweepCards() {
-    const scope = lifecycle.current;
-    if (!scope?.isCurrent() || scope.sweepingCards) return;
-    scope.sweepingCards = true;
-    setSweepingCards(true);
-    try {
-      await backend.sweepCards();
-      if (!scope.isCurrent()) return;
-      const synced = await scope.refreshAfterAction();
-      if (!scope.isCurrent()) return;
-      if (synced) message.info("卡片扫描已触发，进度见「卡片清扫服务」（每 2 秒自动更新）。历史卡片可能保持未富化状态。");
-      else message.warning("卡片扫描已触发，状态未同步");
-    } catch (error: unknown) {
-      if (scope.isCurrent()) message.error(operationErrorMessage(error, "卡片扫描触发失败"));
-    } finally {
-      if (scope.isCurrent()) {
-        scope.sweepingCards = false;
-        setSweepingCards(false);
-      }
-    }
-  }
-
-  return { snapshot, loading, refreshing, refresh, lastFailure, creatingTask, testingNode, sweepingCards, createTestTask, runNodeTest, sweepCards };
+  return { snapshot, loading, refreshing, refresh, lastFailure, creatingTask, testingNode, createTestTask, runNodeTest };
 }

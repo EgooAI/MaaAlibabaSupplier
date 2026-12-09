@@ -42,8 +42,8 @@ _FIELDS = frozenset({
     "native_job_id", "native_runtime_id", "native_log_session_id", "sync_id", "source_revision", "revision",
     "inserted", "updated", "unchanged", "count", "duration_ms", "method", "route",
     "complete", "disconnected", "send_failed", "entry", "exception_type", "signal", "component",
-    "sid", "key_kind", "unresolved", "resolved", "navigated", "body_bytes",
-    "targets", "visited", "enriched", "failed", "seen", "matched", "apid", "source",
+    "sid", "key_kind", "navigated", "body_bytes",
+    "targets", "visited", "seen", "matched", "apid", "source",
     "execution_id",
 })
 _RUNTIME_MESSAGES = (
@@ -78,7 +78,7 @@ _RUNTIME_MESSAGES = (
     "MaaPiCli termination not confirmed", "MaaPiCli output drain is still pending",
     "MaaFW runner init failed", "MaaFW node execution failed", "MaaFW send wait failed",
     "MaaFW remote control action failed", "Clipboard text replacement failed", "Clipboard image replacement failed",
-    "Failed to start MaaFW", "Card sweep iteration failed", "Task queue",
+    "Failed to start MaaFW", "Customer sweep iteration failed", "Task queue",
     "Background worker", "Scheduled activity", "Readiness check for", "Background shutdown failed",
     "Authentication storage unavailable", "Unhandled authentication middleware error",
     "LLM runtime registration failed", "Experiment run failed",

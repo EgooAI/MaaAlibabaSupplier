@@ -38,7 +38,7 @@ from backend.app.shared.utils.logging import configure_logging
 from backend.app.shared.utils.process_logs import (
     attach_process_log, colorless_child_env, finish_process_log, report_startup_failure,
 )
-from backend.app.shared.backend.card_sweep_service import start_card_sweep_service
+from backend.app.shared.backend.customer_sweep_service import start_customer_sweep_service
 from backend.app.shared.backend.execution_service import get_execution_service
 from backend.app.shared.backend.sync_coordinator import start_sync_service
 from backend.app.shared.backend.outbox_service import start_outbox_service
@@ -222,7 +222,7 @@ def _main() -> None:
         start_sync_service()
         start_outbox_service()
         start_image_archive()
-        start_card_sweep_service()
+        start_customer_sweep_service()
         run_api()
     except MaaFWProcessError:
         logger.exception("Failed to start MaaFW")

@@ -1,6 +1,6 @@
 "use client";
 
-import { ExperimentOutlined, InfoCircleOutlined, ReloadOutlined, ScanOutlined } from "@ant-design/icons";
+import { ExperimentOutlined, InfoCircleOutlined, ReloadOutlined } from "@ant-design/icons";
 import { Alert, Button, Card, Col, Collapse, Empty, Row, Space, Tabs, Tooltip, Typography } from "antd";
 import { EMPTY_TEXT } from "@/components/empty";
 import { StatusTag } from "@/components/StatusTag";
@@ -18,7 +18,7 @@ import { ExecutionPanel } from "./ExecutionPanel";
 export function StatusPage() {
   const account = useAccount();
   const canDiagnose = !account.blocked && Boolean(account.snapshot?.client.connected);
-  const { snapshot, loading, refreshing, refresh, lastFailure, creatingTask, testingNode, sweepingCards, createTestTask, runNodeTest, sweepCards } = useStatusWorkbench();
+  const { snapshot, loading, refreshing, refresh, lastFailure, creatingTask, testingNode, createTestTask, runNodeTest } = useStatusWorkbench();
   const failure = lastFailure ? <Alert type="warning" showIcon title={`状态观察失败（${new Date(lastFailure.at).toLocaleTimeString()}）`} description={`${lastFailure.message}。${snapshot ? `当前显示上次成功快照（${snapshot.updatedAt}），可能已过期。` : "尚无可用快照。"}`} /> : null;
   const refreshButton = <Button icon={<ReloadOutlined />} loading={refreshing} onClick={() => void refresh()}>刷新状态</Button>;
 
@@ -63,9 +63,8 @@ export function StatusPage() {
           <Button type="primary" icon={<ExperimentOutlined />} disabled={account.blocked} loading={creatingTask} onClick={createTestTask}>创建测试任务</Button>
           <Button disabled={!canDiagnose} loading={testingNode === "ChatInput_GoToInput"} onClick={() => void runNodeTest("ChatInput_GoToInput")}>检查聊天输入框</Button>
           <Button disabled={!canDiagnose} loading={testingNode === "ContactSearch_GoToSearch"} onClick={() => void runNodeTest("ContactSearch_GoToSearch")}>检查联系人搜索框</Button>
-          <Button disabled={!canDiagnose} loading={sweepingCards} icon={<ScanOutlined />} onClick={() => void sweepCards()}>立即扫描</Button>
         </Space>
-        <Typography.Paragraph type="secondary" className="mt-3 mb-0">界面检查仅需客户端窗口已接入，会排队执行，只读取控件信息。选择卖家且客户端窗口接入后，可以发送、仅填入和跳转联系人。聊天页点击发送后会自动搜索联系人、输入并发送，结果在消息气泡下展示。“立即扫描”会导航到未富化产品卡所在的会话，促使客户端请求卡片详情。客户端只在收到新卡片消息时才会请求，历史卡片可能保持未富化状态。</Typography.Paragraph>
+        <Typography.Paragraph type="secondary" className="mt-3 mb-0">界面检查仅需客户端窗口已接入，会排队执行，只读取控件信息。选择卖家且客户端窗口接入后，可以发送、仅填入和跳转联系人。聊天页点击发送后会自动搜索联系人、输入并发送，结果在消息气泡下展示。</Typography.Paragraph>
       </Card>
 
         </Space> },

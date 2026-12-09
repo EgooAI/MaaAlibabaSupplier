@@ -93,11 +93,9 @@ export interface WorkerObservation {
   context?: { epoch: string; self_ali_id: string; data_dir: string } | null;
   last_error: string | null;
   progress_unit: string;
-  last_sweep_at?: number | null;
+  last_run_at?: number | null;
   targets?: number | null;
   visited?: number | null;
-  enriched?: number | null;
-  failed?: number | null;
 }
 
 export interface QueueObservation {

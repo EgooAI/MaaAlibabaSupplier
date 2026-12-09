@@ -26,7 +26,7 @@
 4. 绑定并启动 MITM Python receiver 线程（`MITM_RECEIVER_HOST/PORT`，默认 `127.0.0.1:8085`，仅允许回环地址），绑定失败时不启动 GUI；
 5. 启动 MaaFW 子进程：可执行文件固定为 `backend/assets/MaaPiCli.exe`（由 `tools/install_3_maafw.py` 安装），同目录的 `MaaUtils.dll` 用于定位项目，其他运行库通过子进程 PATH 从 `backend/deps/bin` 加载。框架和 Python 绑定固定为 5.14.3，MaaPiCli 使用该版本主包自带的程序；
 6. 启动 Yak MITM 代理（脚本 `backend/yak_mitm.yak`，默认 `127.0.0.1:8084`）。Yak 发现顺序：`YAK_EXECUTABLE` → PATH 上的 `yak` → `backend/.portable/yak/yak.exe`（`tools/install_4_yak.py` 的产物）；
-7. 启动 IM 同步、Outbox 核查和手动卡片扫描服务，再启动 HTTP API（主线程阻塞，uvicorn，`MAA_API_HOST/PORT` 默认 `127.0.0.1:8000`，供 `frontend/` Next.js 反代 `/api/*`）。后台工作统一登记到运行时，退出或启动失败时按依赖顺序清理，等待已提交的 CRM 工作完成。
+7. 启动 IM 同步、Outbox 核查和客户巡检服务，再启动 HTTP API（主线程阻塞，uvicorn，`MAA_API_HOST/PORT` 默认 `127.0.0.1:8000`，供 `frontend/` Next.js 反代 `/api/*`）。后台工作统一登记到运行时，退出或启动失败时按依赖顺序清理，等待已提交的 CRM 工作完成。
 
 ## 后台任务设计原则
 
@@ -45,7 +45,9 @@
 5. **统一空闲计时与安装互斥。** 一次性 Worker、队列、pool 和非驻留 schedule 在接收工作时占用准入，直到完成及回调结束。常驻线程显式标记 `resident=True`，常驻轮询的执行仍参与互斥，但不重置空闲时间。安装以同一把锁检查空闲并关闭准入，避免检查后又启动任务。`ready` 仍用于业务准入，返回 False 或抛出异常时保留待办并重试，不能代替安装互斥或业务校验。
 6. **明确上下文与完成边界。** 长期 Worker 使用干净的 Context，账号相关任务须显式捕获并校验原账号，避免继承创建者的身份。Pool 为每次提交复制 Context，任务及 worker 内的完成回调使用该上下文，等待覆盖完成回调。数据提交、GUI 操作完成与平台送达仍由业务分别确认，重启不自动重放 GUI 或模型任务。
 
-当前同步检查、Outbox 核查和自动更新使用定时 schedule，产品卡补全使用仅触发的 schedule。CRM 写入使用单 worker pool，实验运行、更新握手、receiver、子进程日志采集和 Maa Agent 等待使用受管 Worker。接口示例、关闭顺序与模块职责见 [后台任务接入说明](BACKGROUND.md)。
+当前同步检查、Outbox 核查、客户巡检和自动更新使用定时 schedule。CRM 写入使用单 worker pool，实验运行、更新握手、receiver、子进程日志采集和 Maa Agent 等待使用受管 Worker。接口示例、关闭顺序与模块职责见 [后台任务接入说明](BACKGROUND.md)。
+
+客户巡检服务按会话最新消息时间加权抽样当前卖家的客户，每轮最多 3 个，按 `login_id` 执行联系人搜索和跳转。仅在账号、Outbox 和 GUI 队列空闲时执行，每轮间隔 30 到 90 分钟；窗口上下文不可用时按 10 分钟重试，不做跳转后的数据核对。状态经 `/api/status` 的 `workers.customer-sweep` 观察。
 
 系统状态页通过 `GET /api/status` 的 `background` 观察运行时、GUI/翻译任务、当前工作区的实验与 Outbox，以及更新进度。进程执行器计数与账号业务结果分别展示，准入阻塞、停止中、正常停止和失败使用不同状态。观察不启动工作，局部读取失败显示未知，网络失败保留带过期提示的最后快照。字段与页面生命周期见 [系统状态契约](api/STATUS.md)。
 
@@ -77,7 +79,7 @@ APP -> 127.0.0.1:8084 Yak/Yakit MITM -> 127.0.0.1:8085 Python receiver -> parser
 
 `im_db_middleware.py`：密钥懒加载 + 带时效的解密缓存。可用条件：设置页已选身份、有对应 AES Key、解密成功。身份唯一来源为设置页手选（`app_config.json: self_ali_id`），MITM 只做联系人/profile 富化，不提供身份。同一账号的实例 profile 目录（`{ali_id}@icbu_{n}`）与规范目录视为同一身份，按最近写入解析活动源；旧 profile 冻结而新 profile 持续写入时不再误判为“新鲜”。
 
-卡片消息（`user_content_type = 10010`）由 `shared/cards.py` 统一解析：产品类（3/2000/2028/2098）优先用 `ProductCardPool` 富化，询盘（6）用 `InquiryCardPool` 补正文，其余按类型映射字段展示，密文字段不进入 API。`shared/backend/card_sweep_service.py` 仅经 `POST /api/cards/sweep` 手动触发，逐个导航未富化产品卡所在会话，促使客户端发出 fetchcard 请求；状态经 `/api/status` 的 `workers.card-sweep` 观察。
+卡片消息（`user_content_type = 10010`）由 `shared/cards.py` 统一解析：产品类（3/2000/2028/2098）优先用 `ProductCardPool` 富化，询盘（6）用 `InquiryCardPool` 补正文，其余按类型映射字段展示，密文字段不进入 API。产品卡详情只在客户端收到新卡片消息时入池，应用不再主动遍历历史会话补全。
 
 聊天页经 CRM 读会话/消息，不直连 IM middleware。启动时后台自动读取所选账号已保存的密钥，试解密当前源库头；通过后恢复同步，不依赖页面开启。验证状态不沿用历史标记，CRM 提交完成后才恢复同步就绪。首次接入、设置变更或密钥缺失/无效时，由设置页“接入进度”显式验证。可见聊天/批量页面每 10 秒只观察已提交版本；密钥失效后停止自动刷新，所选账号的存档仍可读并提示可能过期。
 
@@ -218,7 +220,7 @@ UI/业务以 `app.shared.crm` 为稳定入口：
 
 ## 应用更新
 
-后端更新器在受支持的安装版中每 5 分钟检查指定 Actions，发现新版本后自动下载并校验。更新包就绪后暂停定时检查，GUI、翻译、CRM 写入、实验、卡片扫描和更新检查等非常驻工作连续空闲 15 分钟后自动安装。已排队的工作和未结束的 API 写请求也阻止安装，短任务即使在两次检查之间完成也会重置计时。常驻监听、日志采集和空轮询不重置计时，但轮询正在执行时仍不能安装。
+后端更新器在受支持的安装版中每 5 分钟检查指定 Actions，发现新版本后自动下载并校验。更新包就绪后暂停定时检查，GUI、翻译、CRM 写入、实验、客户巡检和更新检查等非常驻工作连续空闲 15 分钟后自动安装。已排队的工作和未结束的 API 写请求也阻止安装，短任务即使在两次检查之间完成也会重置计时。常驻监听、日志采集和空轮询不重置计时，但轮询正在执行时仍不能安装。
 
 手动安装使用相同的空闲检查和互斥锁，无需等待 15 分钟。有任务运行或排队时返回 409，页面以普通弹窗说明原因；空闲时立即进入安装流程。安装锁在辅助进程启动前生效，新任务提交和触发被拒绝，定时执行暂停。握手失败或取消会释放锁，自动安装重新等待完整的 15 分钟。`MAA_UPDATE_AUTO=0` 同时关闭定时检查和自动安装，手动检查与安装仍可使用。更新接口沿用应用认证，不绑定账号 epoch。仅正式 Windows 安装版通过主启动器运行时允许安装。
 

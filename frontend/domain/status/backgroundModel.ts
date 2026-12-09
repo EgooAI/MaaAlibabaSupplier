@@ -36,7 +36,7 @@ export function latestResources(resources: RuntimeResource[]): RuntimeResource[]
   const groups = new Map<string, RuntimeResource[]>();
   for (const resource of resources) {
     // These services append an object ID that changes on restart.
-    const name = resource.name.replace(/^(im-source-check|card-sweep)-.+$/, "$1");
+    const name = resource.name.replace(/^(im-source-check|customer-sweep)-.+$/, "$1");
     const group = groups.get(name) ?? [];
     group.push(resource);
     groups.set(name, group);
@@ -116,16 +116,16 @@ function outboxSummary(counts: Record<string, number>): WorkStatus {
   return workStatus("waiting", "暂无业务任务");
 }
 
-function cardStatus(worker: WorkerObservation | null | undefined): WorkStatus {
+function customerStatus(worker: WorkerObservation | null | undefined): WorkStatus {
   if (!worker) return workStatus("unknown");
   if (!worker.started) return workStatus("waiting", "未启动");
   if (!worker.alive) return workStatus("stopped");
   if (worker.stopping) return workStatus("stopping");
-  const scanning = worker.phase === "sweeping" || worker.phase === "selecting";
-  if (scanning && (worker.context != null || worker.targets != null)) return workStatus("running", "补全中");
-  if (!scanning && worker.last_error) return workStatus("failed", "扫描失败");
-  if (worker.targets == null) return workStatus("unknown", "当前工作区暂无扫描记录");
-  return workStatus("waiting", "等待手动扫描");
+  const sweeping = worker.phase === "sweeping" || worker.phase === "selecting";
+  if (sweeping && (worker.context != null || worker.targets != null)) return workStatus("running", "巡检中");
+  if (!sweeping && worker.last_error) return workStatus("failed", "巡检失败");
+  if (worker.targets == null) return workStatus("unknown", "当前工作区暂无巡检记录");
+  return workStatus("waiting", "等待下一轮");
 }
 
 export interface ServiceSummary {
@@ -166,8 +166,8 @@ export function serviceSummaries(snapshot: SystemStatusSnapshot): ServiceSummary
     };
   };
   const crm = matching("crm-sync");
-  const card = snapshot.workers?.["card-sweep"];
-  const hasSweep = card?.targets != null;
+  const customer = snapshot.workers?.["customer-sweep"];
+  const hasCustomerRun = customer?.targets != null;
   const runs = background?.experiments;
   const outboxError = background?.errors.outbox;
   const outboxCounts = outboxError ? undefined : background?.outbox.counts;
@@ -193,9 +193,9 @@ export function serviceSummaries(snapshot: SystemStatusSnapshot): ServiceSummary
       details: outboxCounts ? [`排队 ${outboxCounts.queued ?? 0} · 执行 ${(outboxCounts.navigating ?? 0) + (outboxCounts.running ?? 0)}`, `核查中 ${outboxCounts.verifying ?? 0} · 结果未知 ${outboxCounts.unknown ?? 0} · 失败 ${outboxCounts.failed ?? 0}`, "本地匹配不代表平台送达。"] : ["Outbox 业务数据未提供"],
     },
     {
-      id: "cards", title: "卡片清扫服务", category: "数据处理", resources: matching("card-sweep"), error: card?.last_error || undefined,
-      status: cardStatus(card),
-      details: card ? [`目标会话 ${card.targets ?? "未提供"} · 已访问 ${card.visited ?? "未提供"}`, `已富化 ${card.enriched ?? "未提供"} · 未富化 ${card.failed ?? "未提供"}`, ...(hasSweep ? [`最近一轮：${observationTime(card.last_sweep_at)}`] : [])] : ["卡片补全进度未提供"],
+      id: "customers", title: "客户巡检服务", category: "数据处理", resources: matching("customer-sweep"), error: customer?.last_error || undefined,
+      status: customerStatus(customer),
+      details: customer ? [`目标联系人 ${customer.targets ?? "未提供"} · 已访问 ${customer.visited ?? "未提供"}`, ...(hasCustomerRun ? [`最近一轮：${observationTime(customer.last_run_at)}`] : [])] : ["客户巡检进度未提供"],
     },
     {
       id: "experiments", title: "Agent 实验", category: "业务任务", resources: [],

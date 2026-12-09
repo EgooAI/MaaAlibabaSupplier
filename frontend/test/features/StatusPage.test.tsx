@@ -25,8 +25,8 @@ beforeEach(() => {
   mocks.connected = true;
   mocks.workbench = {
     snapshot: statusSnapshot(), loading: false, refreshing: false, lastFailure: undefined,
-    refresh: vi.fn().mockResolvedValue(true), creatingTask: false, testingNode: undefined, sweepingCards: false,
-    createTestTask: vi.fn(), runNodeTest: vi.fn(), sweepCards: vi.fn(),
+    refresh: vi.fn().mockResolvedValue(true), creatingTask: false, testingNode: undefined,
+    createTestTask: vi.fn(), runNodeTest: vi.fn(),
   };
 });
 afterEach(async () => {
@@ -63,12 +63,12 @@ it("marks missing background data and preserves worker evidence and pool counts 
   expect(container.textContent).toContain("上次循环异常：OSError");
 });
 
-it("shows admission blocking and stopping without reporting unknown sweep counters as zero", async () => {
+it("shows admission blocking and stopping without reporting unknown customer sweep counters as zero", async () => {
   const snapshot = statusSnapshot({
-    workers: { "card-sweep": workerObservation({ targets: null, visited: null, enriched: null, failed: null }) },
+    workers: { "customer-sweep": workerObservation({ targets: null, visited: null }) },
     background: backgroundStatus({ runtime: { closing: true, observed_at: 180, resources: [
-      runtimeResource({ name: "card-sweep-old", started_at: 1, state: "failed", last_error: "previous sweep worker" }),
-      runtimeResource({ name: "card-sweep-1", state: "blocked", pending: 1 }),
+      runtimeResource({ name: "customer-sweep-old", started_at: 1, state: "failed", last_error: "previous sweep worker" }),
+      runtimeResource({ name: "customer-sweep-1", state: "blocked", pending: 1 }),
       runtimeResource({ name: "crm-sync", started_at: 10, state: "stopped" }),
       runtimeResource({ name: "crm-sync", started_at: 20, state: "stopping", active: 1 }),
     ] } }),
@@ -77,8 +77,8 @@ it("shows admission blocking and stopping without reporting unknown sweep counte
   expect(container.textContent).toContain("后台正在停止");
   expect(container.textContent).toContain("执行器准入阻塞");
   expect(container.textContent).toContain("执行器停止中");
-  expect(container.textContent).toContain("已富化 未提供");
-  expect(container.textContent).not.toContain("已富化 0");
+  expect(container.textContent).toContain("目标联系人 未提供");
+  expect(container.textContent).not.toContain("目标联系人 0");
   expect(container.textContent).not.toContain("previous sweep worker");
   await click("基础执行器详情与已结束历史");
   expect(container.textContent).toContain("previous sweep worker");
@@ -170,8 +170,6 @@ it("keeps the stale snapshot visible, wires manual refresh and preserves diagnos
   await click("连接与诊断", "[role=tab]");
   await click("检查聊天输入框");
   expect(mocks.workbench.runNodeTest).toHaveBeenCalledExactlyOnceWith("ChatInput_GoToInput");
-  await click("立即扫描");
-  expect(mocks.workbench.sweepCards).toHaveBeenCalledOnce();
   mocks.connected = false;
   await act(async () => root.render(<StatusPage />));
   const diagnostic = [...container.querySelectorAll("button")].find((button) => button.textContent === "检查联系人搜索框")!;

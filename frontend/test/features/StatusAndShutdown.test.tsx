@@ -10,7 +10,7 @@ import { connectionSnapshot } from "@/mock/connectionData";
 import type { SystemStatusSnapshot } from "@/types/status";
 
 const mocks = vi.hoisted(() => ({
-  backend: { getSystemStatus: vi.fn(), createTestTask: vi.fn(), runNodeTest: vi.fn(), sweepCards: vi.fn(), shutdownApp: vi.fn() },
+  backend: { getSystemStatus: vi.fn(), createTestTask: vi.fn(), runNodeTest: vi.fn(), shutdownApp: vi.fn() },
   message: { error: vi.fn(), success: vi.fn(), warning: vi.fn(), info: vi.fn() },
 }));
 vi.mock("@/services/client", () => ({ backend: mocks.backend }));
@@ -28,7 +28,6 @@ function StatusHarness() {
     <button data-action="createTestTask" onClick={() => void current.createTestTask()}>Create</button>
     <button data-action="runNodeTest" onClick={() => void current.runNodeTest("ChatInput_GoToInput")}>Test input</button>
     <button data-action="testSearch" onClick={() => void current.runNodeTest("ContactSearch_GoToSearch")}>Test search</button>
-    <button data-action="sweepCards" onClick={() => void current.sweepCards()}>Sweep</button>
   </div>;
 }
 function ShutdownHarness() {
@@ -40,7 +39,6 @@ const snapshot: SystemStatusSnapshot = { context: { ...connectionSnapshot.accoun
 const actions = [
   ["createTestTask", "creatingTask", "success"],
   ["runNodeTest", "testingNode", "info"],
-  ["sweepCards", "sweepingCards", "info"],
 ] as const;
 
 function deferred<T>() {
@@ -317,7 +315,6 @@ it.each(["resolve", "reject"])("suppresses action continuations, reads and event
     await status.refresh();
     await status.createTestTask();
     await status.runNodeTest("ChatInput_GoToInput");
-    await status.sweepCards();
     await vi.advanceTimersByTimeAsync(6000);
   });
   for (const notify of Object.values(mocks.message)) expect(notify).not.toHaveBeenCalled();
@@ -325,7 +322,8 @@ it.each(["resolve", "reject"])("suppresses action continuations, reads and event
   expect(mocks.backend.getSystemStatus).toHaveBeenCalledTimes(1);
 });
 
-it.each(["createTestTask", "sweepCards"] as const)("checks account scope again after %s's follow-up read", async (action) => {
+it("checks account scope again after an action's follow-up read", async () => {
+  const action = "createTestTask" as const;
   mocks.backend[action].mockResolvedValue(undefined);
   await act(async () => root.render(<StatusHarness />));
   const pending = deferred<SystemStatusSnapshot>();
@@ -341,7 +339,8 @@ it.each(["createTestTask", "sweepCards"] as const)("checks account scope again a
   expect(mocks.backend.getSystemStatus).toHaveBeenCalledTimes(3);
 });
 
-it.each(["createTestTask", "sweepCards"] as const)("reports accepted %s with a failed status read as unsynchronized", async (action) => {
+it("reports an accepted action with a failed status read as unsynchronized", async () => {
+  const action = "createTestTask" as const;
   mocks.backend[action].mockResolvedValue(undefined);
   await act(async () => root.render(<StatusHarness />));
   mocks.backend.getSystemStatus.mockRejectedValueOnce(new Error("status failed"));

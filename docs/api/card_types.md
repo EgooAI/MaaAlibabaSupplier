@@ -32,7 +32,7 @@
 
 ## 产品卡富化
 
-`fetchcard` 拦截到的产品详情写入 `ProductCardPool`（`data/pools.db`，`product_card` 表）。实测客户端只在收到新的卡片消息时请求卡片详情；已缓存的历史卡片在打开会话时不会重新请求，因此线上会长期存在「有卡片消息但池为空」。未命中详情前卡片按商品 ID 展示；若同一商品之后作为新消息再次出现，池命中后引用它的历史卡片也会一并富化。
+`fetchcard` 拦截到的产品详情写入 `ProductCardPool`（`data/pools.db`，`product_card` 表）。实测客户端只在收到新的卡片消息时请求卡片详情；已缓存的历史卡片在打开会话时不会重新请求，因此线上会长期存在「有卡片消息但池为空」。未命中详情前卡片按商品 ID 展示；若同一商品之后作为新消息再次出现，池命中后引用它的历史卡片也会一并富化。应用不再主动遍历历史会话补全产品卡。
 
 ## 询盘卡富化
 
@@ -42,5 +42,3 @@
 - 与产品卡相同，客户端只在收到新的询盘卡时才请求 `fetchcard`，抓取时代理未运行的历史询盘不会入池，仍显示占位文案；
 - 询盘正文是客户原话，目前不接入翻译；
 - 本地样本库 61 张类型 6 卡片中，54 张的 `bizId` 在池里有对应记录。
-
-`backend/app/shared/backend/card_sweep_service.py` 仅在经 `POST /api/cards/sweep` 手动触发时按会话导航去激活请求（无定时轮询），状态见 `/api/status` 的 `workers.card-sweep`。手动触发需携带 `X-Account-Epoch`，与其它账号写请求一致。诊断日志中每次 sweep 记录 `card.sweep_selected`（`targets`）与逐目标 `card.sweep_target`（`sid`、`navigated`、`unresolved`、`resolved`），实际扫描后记录 `card.sweep_done`（`targets`/`visited`/`enriched`/`failed`）；`yak.traffic_tick`（`seen`/`matched`）说明客户端流量是否真正经过 Yak 代理，各 MITM 路由的 `count`/`body_bytes`（含 0）说明导航触发了哪些 API，`/api/status` 的 `pools.product_cards` 给出池内产品卡数量。

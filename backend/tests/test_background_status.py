@@ -103,26 +103,28 @@ def test_queue_limit_keeps_running_work_and_counts_all_scoped_requests(tmp_path)
 
 def test_first_sweep_failures_are_visible_for_the_current_workspace(monkeypatch, tmp_path):
     from backend.app.api.envelope import AppError
-    from backend.app.shared.backend import card_sweep_service as sweep
+    from backend.app.shared.backend import customer_sweep_service as sweep
 
     context = AccountContext("seller", str(tmp_path), "epoch")
-    service = sweep.CardSweepService()
+    service = sweep.CustomerSweepService(clock=lambda: 100.0)
     monkeypatch.setattr(sweep, "_service", service)
     monkeypatch.setattr(sweep, "get_account_context", lambda: context)
-    monkeypatch.setattr(sweep, "outbox_busy", lambda _: False)
+    monkeypatch.setattr(sweep, "is_idle", lambda _: True)
     monkeypatch.setattr(sweep, "CRMAdapter", Mock())
-    monkeypatch.setattr(sweep, "get_product_card_pool", Mock())
-    monkeypatch.setattr(sweep, "select_targets", Mock(side_effect=OSError("selection failed")))
+    monkeypatch.setattr(sweep, "select_candidates", Mock(side_effect=OSError("selection failed")))
     service._run_once()
-    observed = status._scoped_workers(context)["card-sweep"]
+    observed = status._scoped_workers(context)["customer-sweep"]
     assert observed["context"] == context.to_dict()
     assert observed["last_error"] == "sweep_failed"
-    monkeypatch.setattr(sweep, "select_targets", lambda *args: [sweep.SweepTarget(1, "contact", ("product",))])
+    candidate = sweep.CustomerCandidate(1, "contact", 99.0)
+    monkeypatch.setattr(sweep, "select_candidates", lambda *args: [candidate])
+    monkeypatch.setattr(sweep, "sample_candidates", lambda *args, **kwargs: [candidate])
+    monkeypatch.setattr(sweep, "resolve_target", lambda *args: sweep.CustomerTarget(1, "contact", "login"))
     monkeypatch.setattr(sweep.gui_session, "capture_gui_session", Mock(side_effect=AppError("client offline", status_code=503)))
     service._run_once()
-    observed = status._scoped_workers(context)["card-sweep"]
+    observed = status._scoped_workers(context)["customer-sweep"]
     assert observed["targets"] == 1 and observed["last_error"] == "client offline"
-    hidden = status._scoped_workers(replace(context, epoch="new"))["card-sweep"]
+    hidden = status._scoped_workers(replace(context, epoch="new"))["customer-sweep"]
     assert hidden["targets"] is None and hidden["last_error"] is None
 
 

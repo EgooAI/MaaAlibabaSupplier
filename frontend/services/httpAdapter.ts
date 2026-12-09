@@ -313,7 +313,6 @@ export const httpBackend: OperationsBackend = {
   checkMitmProxy: () => requestJson("/api/status/mitm-proxy"),
   checkMitmReceiver: () => requestJson("/api/status/mitm-receiver"),
   runNodeTest: (entry) => requestJson("/api/status/node-test", { method: "POST", body: JSON.stringify({ entry: entry ?? "ChatInput_GoToInput" }) }),
-  sweepCards: async () => { await requestJson("/api/cards/sweep", { method: "POST", body: JSON.stringify({}) }); },
   listTaskSnapshots: () => requestJson("/api/status/tasks"),
   getSystemStatus: () => requestJson("/api/status"),
   createTestTask: (input) => requestJson("/api/status/test-tasks", { method: "POST", body: JSON.stringify(input) }),

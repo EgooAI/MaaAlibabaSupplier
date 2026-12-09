@@ -31,12 +31,12 @@ function ServiceCard({ service }: { service: ServiceSummary }) {
 }
 
 const workerNames: Record<string, string> = {
-  "im-source-check": "源库检查服务", "outbox-verifier": "发送结果核对服务", "card-sweep": "卡片清扫服务",
+  "im-source-check": "源库检查服务", "outbox-verifier": "发送结果核对服务", "customer-sweep": "客户巡检服务",
 };
 const phases: Record<string, string> = {
   not_started: "未启动", starting: "启动中", checking_source: "检查源库", waiting: "等待下一轮",
   reconciling: "核对中", scanning: "读取待核对任务", reading_source: "读取本地消息", stopped: "循环已退出",
-  selecting: "筛选目标", sweeping: "导航会话", idle: "等待手动触发",
+  selecting: "筛选客户", sweeping: "导航客户", idle: "等待下一轮",
 };
 const poolNames: Record<string, string> = { product_cards: "产品卡池", inquiry_cards: "询盘卡池", user_info: "联系人池" };
 
@@ -51,7 +51,7 @@ function WorkerObservations({ snapshot }: { snapshot: SystemStatusSnapshot }) {
               <Tag>{!worker.started ? "未启动" : !worker.alive ? "线程已停止" : worker.stopping ? "停止中" : "线程运行中"}</Tag>
               <Typography.Paragraph className="mb-1">
                 阶段：{phases[worker.phase] ?? worker.phase} · 持续 {worker.phase_age_s == null ? "未知" : `${Math.floor(worker.phase_age_s)} 秒`} · 已完成循环 {worker.completed_iterations}
-                {name !== "card-sweep" ? ` · ${name === "im-source-check" ? "待提交同步目标" : "待核对数量"}：${worker.pending ?? "未观察 / 不适用"}` : ""}
+                {name !== "customer-sweep" ? ` · ${name === "im-source-check" ? "待提交同步目标" : "待核对数量"}：${worker.pending ?? "未观察 / 不适用"}` : ""}
               </Typography.Paragraph>
               <Typography.Text type="secondary">启动：{observationTime(worker.started_at)} · 最近心跳：{observationTime(worker.heartbeat_at)} · 最近进展：{observationTime(worker.last_progress_at)}</Typography.Text>
               {worker.last_error ? <Typography.Paragraph type="warning">上次循环异常：{worker.last_error}</Typography.Paragraph> : null}

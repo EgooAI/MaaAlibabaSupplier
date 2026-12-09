@@ -63,7 +63,7 @@ def test_even_short_work_between_polls_restarts_the_full_idle_period(manager, cl
         queue.shutdown(3)
     elif kind == "cardsweep":
         wake = ControlledWake()
-        sweep = runtime.schedule("card-sweep", lambda: None, delay=None, wake=wake).start()
+        sweep = runtime.schedule("customer-sweep", lambda: None, delay=None, wake=wake).start()
         assert wake.waits.get(timeout=3) == (None, False)
         sweep.trigger()
         assert wake.waits.get(timeout=3) == (None, False)
@@ -164,7 +164,7 @@ def test_install_gate_closes_before_helper_start_and_reopens_on_failure(manager,
     make_ready(manager)
     runtime = manager._background
     queue = TaskQueue("maafw")
-    sweep = runtime.schedule("card-sweep", lambda: None, delay=None).start()
+    sweep = runtime.schedule("customer-sweep", lambda: None, delay=None).start()
     wake = ControlledWake()
     timer_calls = []
     timer = runtime.schedule("timer", lambda: timer_calls.append("ran"), delay=30, wake=wake).start()

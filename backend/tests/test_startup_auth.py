@@ -15,7 +15,7 @@ def startup(monkeypatch):
     for name in ("load_workdir_env", "configure_logging", "ensure_system_agents_seeded",
                  "ensure_default_llm_levels_seeded", "_register_agent_runtime", "MaaFWProcess",
                  "_start_mitm_receiver", "_start_yak_mitm", "start_sync_service",
-                 "start_outbox_service", "start_card_sweep_service", "run_api"):
+                 "start_outbox_service", "start_customer_sweep_service", "run_api"):
         mocks[name] = Mock()
         monkeypatch.setattr(main, name, mocks[name])
     for name in ("stop_sync_service", "stop_outbox_service", "shutdown_task_queue"):
