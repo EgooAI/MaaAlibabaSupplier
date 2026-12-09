@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AccountChangedError, useAccount, useAccountBackend } from "@/features/account/AccountProvider";
 import { ApiError } from "@/services/httpAdapter";
-import type { AgentPresetRevision, AgentToolDefinition } from "@/types/agent";
+import type { AgentToolDefinition } from "@/types/agent";
 import type { AssistantSuggestion, ConversationDetail } from "@/types/chatCanonical";
 import type { SuggestionCatalog, SuggestionRun, SuggestionRunInput } from "@/types/suggestions";
 import type { DraftSubmission } from "../outbox/OutboxWorkspace";
@@ -24,7 +24,6 @@ export function useSuggestions(conversation: ConversationDetail, captureDraft: (
   const [agentId, setAgentId] = useState("");
   const [drafts, setDrafts] = useState<Record<string, PromptDraft>>({});
   const [tools, setTools] = useState<AgentToolDefinition[]>([]);
-  const [revisions, setRevisions] = useState<AgentPresetRevision[]>([]);
   const [runs, setRuns] = useState<SuggestionRun[]>([]);
   const [pending, setPending] = useState<SuggestionRunInput>();
   const [loading, setLoading] = useState(false);
@@ -37,6 +36,8 @@ export function useSuggestions(conversation: ConversationDetail, captureDraft: (
   const alive = useRef(true);
   const init = useRef<Promise<SuggestionCatalog> | undefined>(undefined);
   const state = useRef({ catalog, agentId, drafts, runs, pending, captureDraft, insert });
+  // Async handlers read the latest render values; the write is idempotent and does not affect rendering.
+  // eslint-disable-next-line react-hooks/refs
   state.current = { catalog, agentId, drafts, runs, pending, captureDraft, insert };
   const admission = useRef(false);
   const configBusy = useRef(false);
@@ -73,11 +74,11 @@ export function useSuggestions(conversation: ConversationDetail, captureDraft: (
       if (!alive.current) throw new AccountChangedError();
       const agents = catalogResult.agents.filter((agent) => agent.category === "regular" && agent.enabled && agent.tools?.includes("reply_customer"));
       const next = { ...catalogResult, agents, defaultAgentId: agents.find((agent) => agent.apid === catalogResult.defaultAgentId)?.apid ?? agents[0]?.apid ?? "" };
-      let selected = next.defaultAgentId;
       const recovered: Record<string, PromptDraft> = {};
       let request: SuggestionRunInput | undefined;
+      let remembered: string | null = null;
       try {
-        selected = localStorage.getItem(selectionKey) || selected;
+        remembered = localStorage.getItem(selectionKey);
         for (const agent of next.agents) {
           const draft = readDraft(suggestionKey({ self_ali_id: account.self_ali_id, data_dir: account.data_dir }, `draft:${agent.apid}`));
           if (draft) recovered[agent.apid] = draft;
@@ -85,7 +86,9 @@ export function useSuggestions(conversation: ConversationDetail, captureDraft: (
         request = readPending(pendingKey);
       } catch { setNotice("本地暂存不可读，请保持页面开启以保留提示词修改。"); }
       request ??= recent.find((run) => !terminal(run))?.request;
-      if (!next.agents.some((agent) => agent.apid === selected)) selected = next.defaultAgentId;
+      // Never spend a model call on an implicit default: a missing or no-longer
+      // eligible remembered selection requires the user to choose again.
+      const selected = remembered && next.agents.some((agent) => agent.apid === remembered) ? remembered : "";
       setCatalog(next);
       setAgentId(selected);
       setDrafts(recovered);
@@ -104,11 +107,10 @@ export function useSuggestions(conversation: ConversationDetail, captureDraft: (
     if (!blocked) void load().catch(report);
   }, [blocked, load, report]);
 
-  async function show(generateIfEmpty = false) {
+  async function show() {
     setOpen(true);
     try {
       await load();
-      if (generateIfEmpty && !state.current.runs.length && !state.current.pending) await generate();
     } catch (caught) { report(caught); }
   }
 
@@ -180,7 +182,6 @@ export function useSuggestions(conversation: ConversationDetail, captureDraft: (
   function selectAgent(id: string) {
     state.current.agentId = id;
     setAgentId(id);
-    setRevisions([]);
     try { localStorage.setItem(selectionKey, id); } catch { setNotice("Agent 选择仅保留在当前页面。"); }
   }
 
@@ -218,31 +219,10 @@ export function useSuggestions(conversation: ConversationDetail, captureDraft: (
       const latest = state.current.drafts[id];
       changeDraft(latest && !sameDraft(latest, draft) ? { ...latest, baseFingerprint: saved.fingerprint } : draftOf(saved), id);
       if (copyDefault) { selectAgent(id); setEditing(true); }
-      else if (!next.agents.some((item) => item.apid === id)) selectAgent(next.defaultAgentId);
+      else if (!next.agents.some((item) => item.apid === id)) selectAgent("");
       setNotice(copyDefault ? "已创建并选中回复助手，可直接修改提示词。" : "提示词已保存，之后使用该 Agent 的建议将采用新版本。");
     } catch (caught) { report(caught); }
     finally { configBusy.current = false; if (alive.current) setSaving(false); }
-  }
-
-  async function loadRevisions() {
-    const id = state.current.agentId;
-    try {
-      const result = await backend.listAgentPresetRevisions(id);
-      if (alive.current && state.current.agentId === id) setRevisions(result);
-    } catch (caught) { report(caught); }
-  }
-
-  async function loadSaved() {
-    const id = state.current.agentId;
-    const original = state.current.drafts[id];
-    try {
-      const next = await backend.listSuggestionAgents();
-      if (!alive.current) return;
-      setCatalog(next);
-      const saved = next.agents.find((agent) => agent.apid === id);
-      if (saved && state.current.drafts[id] === original) changeDraft(draftOf(saved), id);
-      if (!next.agents.some((agent) => agent.apid === state.current.agentId)) selectAgent(next.defaultAgentId);
-    } catch (caught) { report(caught); }
   }
 
   async function adopt(run: SuggestionRun) {
@@ -270,8 +250,9 @@ export function useSuggestions(conversation: ConversationDetail, captureDraft: (
   const newMessages = Boolean(current && conversation.messages.at(-1)?.externalMid !== current.context.lastMessageId);
   return {
     open, setOpen, editing, setEditing, show, catalog, selected, agentId, selectAgent, draft, changeDraft,
-    dirty: Boolean(selected && draft && !sameDraft(draft, draftOf(selected))), tools, revisions, loadRevisions,
-    runs, current, pending, loading, submitting, saving, adopting, error: error ?? runError, notice, newMessages, generate, save, adopt, loadSaved,
+    dirty: Boolean(selected && draft && !sameDraft(draft, draftOf(selected))), tools,
+    runs, current, pending, loading, submitting, saving, adopting, error: error ?? runError, notice, newMessages, generate, save, adopt,
+    conversationMessageCount: conversation.messages.length,
     loadAgents: async () => { try { await load(); } catch (caught) { report(caught); } },
     recover: async () => { if (pending && !admission.current) { admission.current = true; try { await sendRequest(pending); } finally { admission.current = false; } } },
   };

@@ -17,7 +17,7 @@ import type { SuggestionRun, SuggestionRunInput } from "@/types/suggestions";
 
 const mocks = vi.hoisted(() => ({ backend: {
   getConnection: vi.fn(), listSuggestionAgents: vi.fn(), listSuggestionRuns: vi.fn(), listAgentTools: vi.fn(),
-  startSuggestionRun: vi.fn(), getSuggestionRun: vi.fn(), adoptSuggestion: vi.fn(), saveAgentPreset: vi.fn(), listAgentPresetRevisions: vi.fn(),
+  startSuggestionRun: vi.fn(), getSuggestionRun: vi.fn(), adoptSuggestion: vi.fn(), saveAgentPreset: vi.fn(),
 }, insert: vi.fn(), message: { warning: vi.fn(), error: vi.fn(), success: vi.fn() } }));
 vi.mock("@/services/client", () => ({ backend: mocks.backend }));
 vi.mock("antd", async (original) => ({ ...await original<typeof import("antd")>(), App: { useApp: () => ({ message: mocks.message }) } }));
@@ -43,6 +43,8 @@ const mount = async () => { await act(async () => root.render(<AccountProvider><
 const tick = async () => { await act(async () => { await vi.advanceTimersByTimeAsync(2000); }); };
 const reload = async () => { await act(async () => root.unmount()); root = createRoot(container); await mount(); };
 const edit = async (prompt: string) => { await act(async () => work.changeDraft({ ...work.draft!, prompt })); };
+const select = async (id = "default") => { await act(async () => work.selectAgent(id)); };
+const buttonByText = (text: string) => [...container.querySelectorAll("button")].find((item) => item.textContent === text);
 const complete = async () => {
   const current = runs.get(work.pending!.runId)!;
   current.status = "completed";
@@ -67,7 +69,6 @@ beforeEach(async () => {
   const template = { ...agents[0], prompt: "Built-in reply template" };
   mocks.backend.listSuggestionAgents.mockImplementation(async () => structuredClone({ defaultAgentId: "default", agents, template }));
   mocks.backend.listAgentTools.mockResolvedValue([{ name: "reply_customer", title: "回复客户" }]);
-  mocks.backend.listAgentPresetRevisions.mockResolvedValue([]);
   mocks.backend.listSuggestionRuns.mockImplementation(async (sid) => structuredClone([...runs.values()].filter((run) => run.conversationId === sid).reverse().slice(0, 2)));
   mocks.backend.startSuggestionRun.mockImplementation(async (sid: string, input: SuggestionRunInput) => {
     const existing = runs.get(input.runId);
@@ -106,21 +107,23 @@ afterEach(async () => {
 });
 
 describe("inline suggestion iteration", () => {
-  it("replaces an unavailable remembered selection with an eligible ordinary Agent", async () => {
+  it("requires an explicit eligible selection instead of falling back to another Agent", async () => {
     agents[0].enabled = false;
     agents.push({ ...agents[1], apid: "system", category: "system" }, { ...agents[1], apid: "no-reply", tools: [] });
     localStorage.setItem(suggestionKey(connectionSnapshot.account, "agent"), "default");
     await mount();
-    await act(async () => work.show(true));
+    await act(async () => work.show());
     expect(work.catalog?.agents.map((agent) => agent.apid)).toEqual(["custom"]);
-    expect(work.agentId).toBe("custom");
-    expect(mocks.backend.startSuggestionRun.mock.calls[0][1].agentId).toBe("custom");
+    expect(work.agentId).toBe("");
+    expect(container.textContent).toContain("先在上方选择一个回复 Agent");
+    expect(mocks.backend.startSuggestionRun).not.toHaveBeenCalled();
   });
 
   it("runs a selected ordinary agent, tests unsaved edits on fixed context, saves and inserts", async () => {
     await mount();
     await act(async () => work.show());
-    await act(async () => { work.selectAgent("custom"); work.setEditing(true); });
+    await select("custom");
+    await act(async () => { work.setEditing(true); });
     await edit("Ask for the delivery date, not the known quantity.");
     await act(async () => work.generate());
     expect(document.querySelector('[role="dialog"]')).toBeNull();
@@ -135,7 +138,7 @@ describe("inline suggestion iteration", () => {
     expect(container.textContent).toContain("When do you need them?");
     expect(container.textContent).toContain("中文参考：您何时需要？");
     expect(container.textContent).toContain("建议理由：数量已知，询问交期。");
-    const trace = [...container.querySelectorAll("details")].find((item) => item.querySelector("summary")?.textContent === "建议理由、运行提示词与工具调用")!;
+    const trace = [...container.querySelectorAll("details")].find((item) => item.querySelector("summary")?.textContent === "建议理由与运行详情")!;
     expect(trace.open).toBe(false);
     expect(trace.textContent).toContain("建议理由：数量已知，询问交期。");
     expect(trace.textContent).toContain("reply_customer");
@@ -154,7 +157,7 @@ describe("inline suggestion iteration", () => {
     await act(async () => work.adopt(work.current!));
     expect(mocks.insert).toHaveBeenCalledWith(expect.objectContaining({ content: "When do you need them?", intentId: `intent-${work.current!.id}` }));
     await reload();
-    await act(async () => work.show(true));
+    await act(async () => work.show());
     expect(work.agentId).toBe("custom");
     expect(work.draft?.prompt).toBe("Use a shorter sentence.");
     expect(mocks.backend.startSuggestionRun).toHaveBeenCalledTimes(2);
@@ -163,13 +166,14 @@ describe("inline suggestion iteration", () => {
   it("recovers a lost submission after reload with the same frozen request despite newer edits", async () => {
     await mount();
     await act(async () => work.show());
+    await select();
     mocks.backend.startSuggestionRun.mockRejectedValueOnce(new Error("network timeout"));
     await act(async () => work.generate());
     const first = mocks.backend.startSuggestionRun.mock.calls[0][1];
     expect(Object.keys(first).sort()).toEqual(["agentId", "contextRunId", "draft", "runId"]);
     await edit("Newer prompt that must not replace the pending request");
     await reload();
-    await act(async () => work.show(true));
+    await act(async () => work.show());
     expect(mocks.backend.startSuggestionRun).toHaveBeenCalledTimes(1);
     expect(work.draft?.prompt).toContain("Newer prompt");
     await act(async () => work.recover());
@@ -181,10 +185,12 @@ describe("inline suggestion iteration", () => {
 
   it("reads a completed lost receipt without calling the model endpoint again", async () => {
     await mount();
-    await act(async () => work.show(true));
+    await act(async () => work.show());
+    await select();
+    await act(async () => work.generate());
     const id = work.pending!.runId;
     await reload();
-    await act(async () => work.show(true));
+    await act(async () => work.show());
     expect(work.pending?.runId).toBe(id);
     await complete();
     expect(work.current?.status).toBe("completed");
@@ -194,7 +200,9 @@ describe("inline suggestion iteration", () => {
 
   it("refreshes conversation context only on explicit request", async () => {
     await mount();
-    await act(async () => work.show(true));
+    await act(async () => work.show());
+    await select();
+    await act(async () => work.generate());
     await complete();
     const first = work.current!;
     detail = { ...detail, messages: [...detail.messages, { id: "two", externalMid: "external:two", role: "buyer", content: "December", createdAt: "2026-11-11 14:40:00" }] };
@@ -211,13 +219,15 @@ describe("inline suggestion iteration", () => {
 
   it.each(["queued", "running", "completed", "failed"] as const)("keeps legacy %s runs read-only, stops recovery and reuses their context", async (status) => {
     await mount();
-    await act(async () => work.show(true));
+    await act(async () => work.show());
+    await select();
+    await act(async () => work.generate());
     const old = runs.get(work.pending!.runId)!;
     old.legacy = true;
     old.status = status;
     old.result = null;
     await reload();
-    await act(async () => work.show(true));
+    await act(async () => work.show());
     expect(work.current).toMatchObject({ id: old.id, legacy: true, status, result: null });
     expect(work.pending).toBeUndefined();
     expect(localStorage.getItem(suggestionKey(connectionSnapshot.account, "pending:42"))).toBeNull();
@@ -242,7 +252,9 @@ describe("inline suggestion iteration", () => {
 
   it("keeps pending recovery account-scoped when an old poll finishes late", async () => {
     await mount();
-    await act(async () => work.show(true));
+    await act(async () => work.show());
+    await select();
+    await act(async () => work.generate());
     const old = runs.get(work.pending!.runId)!;
     let finish!: (value: SuggestionRun) => void;
     mocks.backend.getSuggestionRun.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
@@ -261,7 +273,9 @@ describe("inline suggestion iteration", () => {
 
   it("preserves message edits made while reply adoption is waiting", async () => {
     await mount();
-    await act(async () => work.show(true));
+    await act(async () => work.show());
+    await select();
+    await act(async () => work.generate());
     await complete();
     let finish!: (value: unknown) => void;
     mocks.backend.adoptSuggestion.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
@@ -275,7 +289,9 @@ describe("inline suggestion iteration", () => {
 
   it.each(["conversation", "account"] as const)("discards delayed adoption after switching %s", async (kind) => {
     await mount();
-    await act(async () => work.show(true));
+    await act(async () => work.show());
+    await select();
+    await act(async () => work.generate());
     await complete();
     let finish!: (value: unknown) => void;
     mocks.backend.adoptSuggestion.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
@@ -294,6 +310,7 @@ describe("inline suggestion iteration", () => {
   it("preserves edits made during save and uses the returned base for the next save", async () => {
     await mount();
     await act(async () => work.show());
+    await select();
     await edit("P2");
     let finish!: (value: DbAgentPreset) => void;
     mocks.backend.saveAgentPreset.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
@@ -310,6 +327,7 @@ describe("inline suggestion iteration", () => {
   it("clears a rejected submission only after confirming there is no persisted run", async () => {
     await mount();
     await act(async () => work.show());
+    await select();
     mocks.backend.startSuggestionRun.mockRejectedValueOnce(new ApiError("Agent disabled", "suggestions", { status: 409 }));
     await act(async () => work.generate());
     expect(work.pending).toBeUndefined();
@@ -319,7 +337,7 @@ describe("inline suggestion iteration", () => {
     expect(runs.size).toBe(1);
   });
 
-  it("creates a reply Agent from the template even with an empty catalog and loads fresh configuration", async () => {
+  it("creates a reply Agent from the template even with an empty catalog", async () => {
     agents = [];
     await mount();
     await act(async () => work.show());
@@ -330,9 +348,27 @@ describe("inline suggestion iteration", () => {
     expect(work.editing).toBe(true);
     const created = agents.find((agent) => agent.apid === work.agentId)!;
     expect(created.prompt).toBe("Built-in reply template");
-    created.prompt = "Changed on another page";
-    created.fingerprint = "external-v3";
-    await act(async () => work.loadSaved());
-    expect(work.draft).toMatchObject({ prompt: "Changed on another page", baseFingerprint: "external-v3" });
+  });
+
+  it("opens without generating and refuses to generate without a selection", async () => {
+    await mount();
+    await act(async () => work.show());
+    expect(mocks.backend.startSuggestionRun).not.toHaveBeenCalled();
+    await act(async () => work.generate());
+    expect(mocks.backend.startSuggestionRun).not.toHaveBeenCalled();
+    expect(container.textContent).toContain("先在上方选择一个回复 Agent");
+  });
+
+  it("requires confirmation before spending a generation", async () => {
+    await mount();
+    await act(async () => work.show());
+    await select();
+    await act(async () => buttonByText("生成建议")!.click());
+    expect(mocks.backend.startSuggestionRun).not.toHaveBeenCalled();
+    expect(container.textContent).toContain("Agent：default Agent");
+    expect(container.textContent).toContain("确认生成");
+    await act(async () => { buttonByText("确认生成")!.click(); await Promise.resolve(); });
+    expect(mocks.backend.startSuggestionRun).toHaveBeenCalledTimes(1);
+    expect(mocks.backend.startSuggestionRun.mock.calls[0][1].agentId).toBe("default");
   });
 });

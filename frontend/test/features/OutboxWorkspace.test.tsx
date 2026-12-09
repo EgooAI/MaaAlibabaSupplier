@@ -31,6 +31,7 @@ vi.mock("antd", () => {
   };
   return {
     App: { useApp: () => ({ message: { warning: vi.fn(), error: vi.fn(), success: vi.fn() } }) },
+    Grid: { useBreakpoint: () => ({ sm: true, md: true, lg: true, xl: true }) },
     Space: Text, Tag: Text, Avatar: Text, Typography: { Text, Paragraph: Text }, Button, Popover, Popconfirm: Text, Tooltip: Text, Spin: Text,
     Select: () => null,
     Empty: Object.assign(({ description }: { description: string }) => <div>{description}</div>, { PRESENTED_IMAGE_SIMPLE: null }),

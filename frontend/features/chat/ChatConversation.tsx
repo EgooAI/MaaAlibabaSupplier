@@ -1,7 +1,7 @@
 "use client";
 
 import { ArrowDownOutlined } from "@ant-design/icons";
-import { Alert, Button, Empty, Spin, Tooltip } from "antd";
+import { Alert, Button, Drawer, Empty, Grid, Spin, Tooltip } from "antd";
 import { useStickToBottom } from "@/components/useStickToBottom";
 import { useAccount } from "@/features/account/AccountProvider";
 import type { ConversationDetail } from "@/types/chatCanonical";
@@ -21,6 +21,7 @@ export function ChatConversation({ active, workbench, onFork, onAnalysis }: {
   onAnalysis: (focus: "intent" | "stage") => void;
 }) {
   const { snapshot, blocked } = useAccount();
+  const screens = Grid.useBreakpoint();
   const canUseAi = !blocked && Boolean(snapshot?.capabilities.use_ai);
   const outbox = useOutbox(active.id);
   const suggestions = useSuggestions(active, workbench.captureDraft, workbench.insertSuggestion);
@@ -37,8 +38,7 @@ export function ChatConversation({ active, workbench, onFork, onAnalysis }: {
       pendingCount={workbench.translationStats.pending} canTranslate={canUseAi}
       onTranslateMissing={workbench.translateMissing} onRetranslateAll={workbench.retranslateConversation}
     /> : null}
-    <div className={`grid min-h-0 flex-1 grid-cols-1 grid-rows-[minmax(0,1fr)_auto_auto] ${suggestions.open ? "2xl:grid-cols-[minmax(0,1fr)_420px] 2xl:grid-rows-[minmax(0,1fr)_auto]" : ""}`}>
-    <div className="relative row-start-1 flex min-h-0 min-w-0 flex-col">
+    <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
       {workbench.detailLoading ? <div className="flex flex-1 items-center justify-center"><Spin /></div> :
         <div ref={scrollRef} onScroll={handleScroll} className="app-scroll min-h-0 flex-1 overflow-y-auto bg-slate-50/60 p-3 sm:p-5">
           {!active.messages.length && !tasks.length ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无聊天消息" /> : null}
@@ -54,16 +54,22 @@ export function ChatConversation({ active, workbench, onFork, onAnalysis }: {
         <Button shape="circle" aria-label="回到底部" icon={<ArrowDownOutlined />} className="shadow-md" onClick={() => scrollToBottom(true)} />
       </Tooltip></div> : null}
     </div>
-    {suggestions.open ? <aside className="app-scroll row-start-2 max-h-[50dvh] min-h-0 min-w-0 overflow-y-auto border-t border-slate-100 bg-white 2xl:col-start-2 2xl:row-span-2 2xl:row-start-1 2xl:max-h-none 2xl:border-t-0 2xl:border-l">
-      <SuggestionPanel workspace={suggestions} canUseAi={canUseAi} blocked={blocked} />
-    </aside> : null}
-    <div className="row-start-3 min-w-0 border-t border-slate-100 px-3 pb-3 sm:px-4 2xl:col-start-1 2xl:row-start-2">
+    <div className="min-w-0 border-t border-slate-100 px-3 pb-3 sm:px-4">
       <OutboxWorkspace conversation={active} outbox={outbox} value={workbench.draft} onChange={workbench.setDraft}
         captureDraft={workbench.captureDraft} getPendingIntent={workbench.getPendingIntent}
-        onOpenSuggestions={() => void suggestions.show(true)} onOpenIntentAnalysis={() => onAnalysis("intent")}
-        suggestionAgent={<SuggestionAgentSelect workspace={suggestions} disabled={blocked || suggestions.saving} />}
+        onOpenSuggestions={() => void suggestions.show()} onOpenIntentAnalysis={() => onAnalysis("intent")}
         onOpenStageAnalysis={() => onAnalysis("stage")} />
     </div>
-    </div>
+    <Drawer
+      open={suggestions.open}
+      onClose={() => suggestions.setOpen(false)}
+      placement={screens.md === false ? "bottom" : "right"}
+      size={screens.md === false ? "85dvh" : 480}
+      title="AI 建议"
+      extra={<SuggestionAgentSelect workspace={suggestions} disabled={blocked || suggestions.saving} />}
+      styles={{ body: { padding: 0, minHeight: 0, overflow: "hidden", display: "flex", flexDirection: "column" } }}
+    >
+      <SuggestionPanel workspace={suggestions} canUseAi={canUseAi} blocked={blocked} />
+    </Drawer>
   </div>;
 }

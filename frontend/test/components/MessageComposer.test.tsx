@@ -42,16 +42,18 @@ afterEach(async () => {
 });
 
 describe("message composer", () => {
-  it("sends directly and exposes fill-only as a separate dropdown action", async () => {
+  it("keeps one send control and moves fill-only into the tools menu", async () => {
     const onSend = vi.fn();
     const onFill = vi.fn();
     await render({ compact: true, value: "reply", onSend, onFill });
+    expect([...container.querySelectorAll("button")].filter((button) => button.getAttribute("aria-label") === "发送")).toHaveLength(1);
     const send = [...container.querySelectorAll("button")].find((button) => button.textContent?.replaceAll(" ", "") === "发送")!;
     await act(async () => send.click());
     expect(onSend).toHaveBeenCalledTimes(1);
     expect(onFill).not.toHaveBeenCalled();
     expect(document.querySelector('[role="dialog"]')).toBeNull();
-    await act(async () => (container.querySelector('[aria-label="更多发送方式"]') as HTMLButtonElement).click());
+    const more = [...container.querySelectorAll("button")].find((button) => button.textContent === "更多")!;
+    await act(async () => more.click());
     const item = await vi.waitFor(() => {
       const option = [...document.querySelectorAll('[role="menuitem"]')].find((node) => node.textContent === "仅填入客户端");
       expect(option).toBeDefined();

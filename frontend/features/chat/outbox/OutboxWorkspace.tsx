@@ -96,7 +96,7 @@ export function OutboxWorkspace({ conversation, outbox, captureDraft, getPending
       {outbox.notice ? <span role="status">{outbox.notice}</span> : null}
     </div> : snapshot && !snapshot.client.connected && !blocked ? (
       <div className="py-1 text-[11px] leading-4 text-slate-500 sm:hidden">客户端未接入，可先写草稿，接入后再发送</div>
-    ) : <div className="h-2" />}
+    ) : null}
     <div onPaste={(event) => {
       const files = Array.from(event.clipboardData.files);
       if (!files.length) return;
@@ -118,7 +118,7 @@ export function OutboxWorkspace({ conversation, outbox, captureDraft, getPending
       }} />
       <ChatComposer {...composer} conversationId={conversation.id} loading={outbox.busy}
         hasAttachment={Boolean(image.draft)}
-        imageTools={<Button type="text" size="small" icon={<PictureOutlined />} disabled={!canOperate || Boolean(confirmation)} onClick={() => fileInput.current?.click()}>图片</Button>}
+        imageTools={<Button type="text" size="small" aria-label="图片" icon={<PictureOutlined />} disabled={!canOperate || Boolean(confirmation)} onClick={() => fileInput.current?.click()}><span className="max-sm:!hidden">图片</span></Button>}
         sendDisabled={outbox.storageError || !conversation.customer.loginId || Boolean(confirmation) || image.busy || Boolean(image.draft && !image.ready)}
         onSend={() => void submit("send")} onFill={() => void submit("test")} />
     </div>

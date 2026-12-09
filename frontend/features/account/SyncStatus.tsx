@@ -30,10 +30,10 @@ export function SyncStatus({ refreshError = false, refreshPending = false, butto
       if (!(error instanceof AccountChangedError)) message.error(error instanceof Error ? error.message : "同步请求提交失败");
     }
   };
-  const refreshButton = <Button type={compact ? "text" : "default"} size="small" aria-label={actionLabel} icon={<ReloadOutlined />} loading={syncBusy || active} disabled={blocked || active || retrying || !snapshot.account.self_ali_id || snapshot.data_dir.state !== "ok"} onClick={() => void submit()}>{compact ? null : actionLabel}</Button>;
+  const refreshButton = <Button type={compact ? "text" : "default"} size="small" aria-label={actionLabel} icon={<ReloadOutlined />} className={compact ? "max-sm:!hidden" : undefined} loading={syncBusy || active} disabled={blocked || active || retrying || !snapshot.account.self_ali_id || snapshot.data_dir.state !== "ok"} onClick={() => void submit()}>{compact ? null : actionLabel}</Button>;
   return (
-    <Space wrap size="small" role="status">
-      <Tag className={compact && normal ? "max-sm:!hidden" : undefined} color={blocked || refreshError ? "error" : active || refreshPending ? "processing" : retrying ? "warning" : failed || keyBlocked ? "error" : !source.ready || source.freshness === "stale" ? "warning" : "success"}>{label}</Tag>
+    <Space wrap size="small" role="status" className={compact && normal ? "max-sm:!hidden" : undefined}>
+      <Tag color={blocked || refreshError ? "error" : active || refreshPending ? "processing" : retrying ? "warning" : failed || keyBlocked ? "error" : !source.ready || source.freshness === "stale" ? "warning" : "success"}>{label}</Tag>
       {failed && syncing ? <Tag color="processing">正在重试同步</Tag> : null}
       {retrying && !active ? <Typography.Text type="secondary">自动重试时间：{time(source.retry_at)}</Typography.Text> : null}
       {(failed || active) && source.stale ? <Typography.Text type="secondary">存档可能过期</Typography.Text> : null}
