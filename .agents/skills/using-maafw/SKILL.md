@@ -28,3 +28,4 @@ MaaFramework（MaaFW）是基于视觉识别的 GUI 自动化框架，支持 JSO
 - 本项目的 MaaFramework 和 Python 绑定固定为 5.14.3，MaaPiCli 使用该版本主包自带的程序。启动布局见 `backend/app/maafw_process.py`，安装和打包由 `tools/install_3_maafw.py`、`tools/install.py` 负责。新增字段和接口须对照实际依赖版本确认。
 - 修改后使用仓库便携 Python 运行相关检查。资源校验入口为 `tools/validate_schema.py`，后端测试须在仓库根显式传入 `-c pytest.ini`。
 - 合成截图测试和隔离 CLI 启动检查不代表真实客户端操作已验证。涉及窗口识别、输入或发送时，说明实际验证范围，并遵循仓库的账号隔离与发送确认约定。
+- 模板图更新时，将新旧图片按采集年月归档到对应功能目录的 `vYYMM` 子目录，更新 README，检查并同步流水线和测试引用，校验图片完整性，并按影响范围运行 Schema 校验及行为测试。
