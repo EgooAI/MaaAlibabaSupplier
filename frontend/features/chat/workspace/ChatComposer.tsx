@@ -64,7 +64,7 @@ export function ChatComposer({
         footer={<>
           {imageTools}
           <Button type="text" size="small" icon={<BulbOutlined />} disabled={!canUseAi} onClick={onOpenSuggestions}>AI 建议</Button>
-          {suggestionAgent}
+          <div className="max-sm:hidden">{suggestionAgent}</div>
           <Button type="text" size="small" aria-label="发信翻译" aria-pressed={translateOpen} icon={<TranslationOutlined />} disabled={!canUseAi} onClick={() => setTranslateOpen((open) => !open)}>翻译</Button>
         </>}
         value={value}
@@ -74,7 +74,7 @@ export function ChatComposer({
         hasAttachment={hasAttachment}
         sendLabel={hasAttachment ? "发送图片" : "发送"}
         onToolClick={handleToolClick}
-        placeholder="输入卖家回复，或插入 AI 建议话术..."
+        placeholder="输入卖家回复…"
         loading={loading}
         onSend={onSend}
         onFill={onFill}

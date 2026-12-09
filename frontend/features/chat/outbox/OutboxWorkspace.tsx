@@ -94,7 +94,9 @@ export function OutboxWorkspace({ conversation, outbox, captureDraft, getPending
         <Button size="small" type="text" disabled={!canOperate || outbox.storageError} loading={outbox.busy} onClick={() => void submit(intent.action, intent)}>恢复原提交</Button>
       </div>)}
       {outbox.notice ? <span role="status">{outbox.notice}</span> : null}
-    </div> : <div className="h-2" />}
+    </div> : snapshot && !snapshot.client.connected && !blocked ? (
+      <div className="py-1 text-[11px] leading-4 text-slate-500 sm:hidden">客户端未接入，可先写草稿，接入后再发送</div>
+    ) : <div className="h-2" />}
     <div onPaste={(event) => {
       const files = Array.from(event.clipboardData.files);
       if (!files.length) return;

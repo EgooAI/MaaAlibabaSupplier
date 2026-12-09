@@ -114,28 +114,30 @@ function ChatWorkspace() {
   );
   const sessionDetail = (
     <Card
-      title={<div className="flex min-w-0 items-center gap-2 py-3">
+      title={<div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 py-2">
         {isMobile ? <Button type="text" aria-label="返回列表" icon={<ArrowLeftOutlined />} onClick={() => setMobileView("list")} /> : null}
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <div className="flex min-w-0 flex-1 flex-col">
+          <div className="flex min-w-0 items-center gap-2">
             <span className="min-w-0 truncate">{active?.customer.name || "消息时间线"}</span>
             {active ? <button type="button" className="shrink-0 cursor-pointer rounded outline-offset-2 focus-visible:outline-blue-500" aria-label="查看客户质量指数" onClick={() => setCustomerInfoOpen(true)}>
               <CustomerQualityBadge behavior={active.customer.d90} />
             </button> : null}
           </div>
           {active && (headerMeta || activeCountryCode) ? (
-            <div className="truncate text-xs font-normal text-slate-500">
+            <div className="max-sm:hidden truncate text-xs font-normal text-slate-500">
               <CountryFlag country={active.customer.country} showName />
               {headerMeta ? <span>{activeCountryCode ? " · " : ""}{headerMeta}</span> : null}
             </div>
           ) : null}
         </div>
-      </div>}
-      extra={
-        <div className="flex items-center gap-1">
+        <div className="flex items-center gap-1 max-sm:w-full max-sm:justify-between sm:ml-auto">
           {active ? <Popover title="会话状态" trigger="click" placement="bottomRight" content={
             <div className="flex max-w-64 flex-col gap-3">
               <InboxBadges conversation={active} />
+              <div className="hidden text-xs text-slate-500 max-sm:block">
+                <CountryFlag country={active.customer.country} showName />
+                {headerMeta ? <span>{activeCountryCode ? " · " : ""}{headerMeta}</span> : null}
+              </div>
               {active.unreadCount > 0 ? <Button size="small" icon={<CheckOutlined />} disabled={blocked || !active.readSnapshot} loading={workbench.markingRead} onClick={() => void workbench.markRead()}>标记工作台已读</Button> : null}
             </div>
           }>
@@ -147,7 +149,7 @@ function ChatWorkspace() {
           {active ? <CustomerStageControl conversation={active} onSaved={refreshPortrait} /> : null}
           <Button type="text" icon={<UserOutlined />} aria-label="客户信息" onClick={() => setCustomerInfoOpen(true)} disabled={!active}><span className="hidden sm:inline">客户信息</span></Button>
         </div>
-      }
+      </div>}
       className="flex h-full min-h-0 w-full flex-col"
       styles={{ header: { padding: "0 16px", flexShrink: 0 }, body: { padding: 0 } }}
       classNames={{ body: "flex min-h-0 flex-1 flex-col overflow-hidden" }}

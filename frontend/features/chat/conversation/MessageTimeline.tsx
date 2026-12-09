@@ -149,7 +149,7 @@ export function MessageTimeline({
               )}
               </div>
               <div className="group/message min-w-0 [@media(hover:none)]:select-none [@media(hover:none)]:[-webkit-touch-callout:none]">
-                <div className={`mb-1.5 flex items-center gap-1.5 text-[11px] text-slate-400 ${isSelfSide ? "justify-end" : ""}`}>
+                <div className={`mb-1.5 flex items-center gap-1.5 text-xs text-slate-500 ${isSelfSide ? "justify-end" : ""}`}>
                   <TimeText value={message.createdAt} />
                 </div>
                 <div className={`group relative rounded-2xl px-3 py-2.5 text-sm leading-relaxed [overflow-wrap:anywhere] sm:px-4 ${message.role === "seller" ? "rounded-tr-sm bg-blue-50" : isSystem ? "bg-slate-100 text-slate-600" : "rounded-tl-sm border border-slate-100 bg-white"}`}>
