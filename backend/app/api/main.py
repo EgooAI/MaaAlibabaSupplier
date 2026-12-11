@@ -5,6 +5,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.staticfiles import StaticFiles
 from loguru import logger
 from starlette.exceptions import HTTPException as StarletteHTTPException
@@ -37,6 +38,8 @@ def create_app() -> FastAPI:
     app = FastAPI(title="MaaAlibabaSupplier API", docs_url=None, redoc_url=None,
                   openapi_url=None, lifespan=lifespan)
     app.state.auth_store = store
+    app.add_middleware(GZipMiddleware, minimum_size=1024, compresslevel=1)
+
     @app.middleware("http")
     async def add_request_id(request: Request, call_next):  # type: ignore[no-untyped-def]
         request_id = request.state.request_id
