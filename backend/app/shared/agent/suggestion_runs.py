@@ -91,7 +91,6 @@ class SuggestionRuns:
             pinned = pinned_from_draft(draft) if draft and not draft_matches_preset(draft, preset) else pinned_from_preset(preset)
             pinned.name = preset.name
             effective = pinned_to_preset(preset, pinned)
-            effective.enabled = preset.enabled
             require_runnable_preset(effective)
             if TOOL_NAME not in (effective.tools or []):
                 raise AppError("请先为该 Agent 添加回复能力", status_code=409)

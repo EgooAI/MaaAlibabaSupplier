@@ -29,7 +29,6 @@ def outbox(client, chat, monkeypatch, tmp_path):
     service = outbox_service.OutboxService(OutboxStore(tmp_path / "outbox.sqlite"), queue)
     monkeypatch.setattr(outbox_service, "_service", service)
     monkeypatch.setattr(outbox_service, "RECONCILE_INTERVAL", 3600)
-    monkeypatch.setattr(outbox_service.runner, "capture_client_frame", lambda: pytest.fail("No confirmation screenshots"))
     context = account_context.get_account_context()
     source = {
         "valid": True, "origin": {"seller": context.self_ali_id, "data_dir": os.path.normcase(context.data_dir),

@@ -144,11 +144,6 @@ class TaskQueue:
             request = self._requests.get(task_id)
             return request.snapshot() if request else None
 
-    def all_snapshots(self) -> list[TaskSnapshot]:
-        with self._lock:
-            self._evict_locked(time.time())
-            return [r.snapshot() for r in self._requests.values()]
-
     def observation_for_epoch(self, epoch: str, *, limit: int = 100,
                               exclude_prefixes: tuple[str, ...] = ()) -> dict:
         """Observes scoped counts and active-first history without eviction."""
@@ -239,14 +234,3 @@ def get_task_queue() -> TaskQueue:
 def get_translation_queue() -> TaskQueue:
     """Dedicated worker so long LLM translation jobs never block GUI tasks."""
     return TaskQueue(TRANSLATION_QUEUE_NAME)
-
-
-def shutdown_task_queue(timeout: float = 5.0) -> None:
-    """Drain and release every named queue created in this process."""
-    with TaskQueue._instance_lock:
-        instances = list(TaskQueue._instances.values())
-    for instance in instances:
-        try:
-            instance.shutdown(timeout)
-        except TimeoutError:
-            logger.warning("Task queue '{}' did not stop within {}s", instance._name, timeout)

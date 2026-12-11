@@ -40,24 +40,35 @@ def _recorder(calls):
     return fake
 
 
-@pytest.mark.parametrize("force", [False, True])
-def test_translation_job_lifecycle_and_dedupe(client, monkeypatch, force):
+def test_translation_job_lifecycle_and_dedupe(client, monkeypatch):
     calls = []
     monkeypatch.setattr(translation_jobs, "translate_texts_to_crm", _recorder(calls))
-    response = client.post("/api/messages/translations", json={"texts": ["hello", " hello ", "", "hello"], "force": force})
+    response = client.post("/api/messages/translations", json={"texts": ["hello", " hello ", "", "hello"]})
     assert response.status_code == 200, response.text
     payload = response.json()["data"]
     assert payload["status"] in {"pending", "running"}
     snapshot = _wait_terminal(payload["task_id"])
     assert snapshot.status == TaskStatus.SUCCEEDED
     assert [call["texts"] for call in calls] == [["hello"]]
-    assert calls[0]["force"] is force
+    assert calls[0]["force"] is False
     assert calls[0]["conversation"] is None
     assert calls[0]["annotate"] is not None
 
     job = client.get(f"/api/messages/translations/jobs/{payload['task_id']}")
     assert job.status_code == 200
     assert job.json()["data"]["status"] == "succeeded"
+
+
+def test_force_resubmits_cached_texts(client, monkeypatch):
+    calls = []
+    monkeypatch.setattr(translation_jobs, "translate_texts_to_crm", _recorder(calls))
+    TranslateManager().upsert_translate(Translate(text_hash=md5_text_key("hello"), translation="你好"))
+    response = client.post("/api/messages/translations", json={"texts": ["hello"], "force": True})
+    snapshot = _wait_terminal(response.json()["data"]["task_id"])
+
+    assert snapshot.status == TaskStatus.SUCCEEDED
+    assert [call["texts"] for call in calls] == [["hello"]]
+    assert calls[0]["force"] is True
 
 
 def test_empty_submission_completes_immediately(client, monkeypatch):
@@ -70,14 +81,17 @@ def test_empty_submission_completes_immediately(client, monkeypatch):
     run.assert_not_called()
 
 
-def test_all_cached_submission_completes_without_llm(client, monkeypatch):
+def test_all_cached_submission_skips_context_loading_and_llm(client, monkeypatch):
     run = Mock()
+    load_context = Mock()
     monkeypatch.setattr(translation_jobs, "translate_texts_to_crm", run)
+    monkeypatch.setattr(translation_jobs, "_conversation_context", load_context)
     TranslateManager().upsert_translate(Translate(text_hash=md5_text_key("hello"), translation="你好"))
-    response = client.post("/api/messages/translations", json={"texts": ["hello"]})
+    response = client.post("/api/messages/translations", json={"texts": ["hello"], "conversationId": 17})
     assert response.status_code == 200
     snapshot = _wait_terminal(response.json()["data"]["task_id"])
     assert snapshot.status == TaskStatus.SUCCEEDED
+    load_context.assert_not_called()
     run.assert_not_called()
 
 
@@ -128,7 +142,7 @@ def test_conversation_id_loads_full_context_shared_across_chunks(client, monkeyp
     rows = [("10:00", "买家", "hello"), ("10:01", "买家", "cached")]
     loaded = []
 
-    def fake_context(conversation_id):
+    def fake_context(conversation_id, expected_epoch):
         loaded.append(conversation_id)
         return rows
 

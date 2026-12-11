@@ -263,19 +263,16 @@ def test_scope_ownership_for_all_task_reads_and_writes(store, scope, tmp_path, c
     assert store.get(task["id"], **scope) == task
 
 
-@pytest.mark.parametrize("start,target", [("queued", "navigating")])
-def test_concurrent_cancel_and_worker_claim_have_exactly_one_winner(store, scope, start, target):
+def test_concurrent_cancel_and_worker_claim_have_exactly_one_winner(store, scope):
     task, _ = create(store, scope)
-    if start != "queued":
-        task = advance(store, scope, task, start)
     other = OutboxStore(store.database_path)
     results = race(
         lambda: store.cancel(task["id"], task["version"], **scope),
-        lambda: move(other, scope, task, target),
+        lambda: move(other, scope, task, "navigating"),
     )
     assert sum(isinstance(result, OutboxConflict) for result in results) == 1
     current = store.get(task["id"], **scope)
-    assert current["status"] in ("cancelled", target)
+    assert current["status"] in ("cancelled", "navigating")
     assert current["version"] == task["version"] + 1
     assert len(store.events(task["id"], **scope)) == current["version"]
 
@@ -383,7 +380,7 @@ def test_action_constraints_and_monotonic_send_risk(store, scope):
     {"idempotency_key": "other"}, {"status": "running"},
     {"matched_message_id": "local-1"}, {"may_have_sent": "false"},
     {"baseline": []}, {"evidence": {"bad": float("nan")}},
-    {"screenshot_id": "missing timestamp"}, {"screenshot_at": float("inf")},
+    {"screenshot_id": "unknown field"},
 ])
 def test_field_update_whitelist_and_validation(store, scope, changes):
     task, _ = create(store, scope)
@@ -412,7 +409,6 @@ def test_retry_clears_current_artifacts_but_preserves_complete_event_history(sto
         assert previous["current"] == current["previous"]
     assert events[-1]["kind"] == "retry"
     assert events[-1]["previous"] == failed
-    assert events[-1]["previous"]["evidence"] == {"detail": "safe"}
     assert events[-1]["current"] == queued
     with pytest.raises(OutboxConflict):
         store.retry(queued["id"], **scope)

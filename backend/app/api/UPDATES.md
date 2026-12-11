@@ -20,7 +20,7 @@ clock. Manual checks can still replace the candidate. Set `MAA_UPDATE_AUTO=0` to
 disable both automatic checking and installation; manual operations still work.
 
 Idle time uses a monotonic clock and starts no earlier than candidate readiness.
-Workers, GUI/translation queues, CRM pool calls, experiments, card sweeps and
+Workers, GUI/translation queues, CRM pool calls, experiments, customer sweeps and
 update checks reserve work until completion, including queued work and pool
 callbacks. API writes also reserve admission through response completion. Even a
 short operation between timer checks restarts the full 15-minute wait. Resident

@@ -64,6 +64,7 @@ from backend.app.shared.agent.experiments import (
     step_checkpoint,
     step_progress,
     update_annotations,
+    variant_of,
     variant_presets,
 )
 from backend.app.shared.agent.freezing import freeze_conversation_message
@@ -97,8 +98,8 @@ from backend.app.shared.utils.log_context import log_event
 
 router = APIRouter(route_class=AccountRoute)
 
-# Finished runs stay readable long enough for a page to collect them, then the
-# registry drops them (a restart drops them all: they are not persisted).
+# Finished runs stay readable until a page requests one after this retention,
+# which is the only place that drops them; a restart drops them all.
 RUN_RETENTION_SECONDS = 600.0
 RUN_MAX_PARALLEL = 4
 MAX_VARIANTS_PER_EXPERIMENT = contract.EXPERIMENT_MAX_VARIANTS
@@ -254,17 +255,6 @@ def _agent_preset_or_404(agent_id: str) -> AgentPreset:
     return preset
 
 
-def _variant_of(experiment: Experiment, variant_id: str) -> ChatHistory:
-    try:
-        raw_id = int(variant_id)
-    except (TypeError, ValueError):
-        raise AppError("变体不存在", status_code=404)
-    hist = ChatHistoryManager().get_chat_history(raw_id)
-    if hist is None or hist.experiment_id != experiment.id:
-        raise AppError("变体不存在", status_code=404)
-    return hist
-
-
 # ---------------------------------------------------------------------------
 # Variant resolution
 
@@ -323,7 +313,7 @@ def _validate_variant_count(count: int) -> None:
 
 
 def _source_and_messages(
-    agent_id: str, preset: AgentPreset, source: ExperimentSourceInput,
+    agent_id: str, source: ExperimentSourceInput,
 ) -> tuple[str, dict[str, Any], list[dict[str, Any]]]:
     """Resolve the frozen starting point, its provenance and inherited turns."""
     kind = (source.kind or "").strip()
@@ -368,7 +358,7 @@ def create_experiment_endpoint(body: CreateExperimentInput) -> dict:
         raise AppError("agentId is required", status_code=422)
     preset = _agent_preset_or_404(agent_id)
     _validate_variant_count(len(body.variants))
-    frozen, source, messages = _source_and_messages(agent_id, preset, body.source)
+    frozen, source, messages = _source_and_messages(agent_id, body.source)
     variants = [
         _resolve_variant(agent_id, preset, variant, index)
         for index, variant in enumerate(body.variants)
@@ -380,7 +370,6 @@ def create_experiment_endpoint(body: CreateExperimentInput) -> dict:
         frozen_prefix=frozen,
         source=source,
         variants=variants,
-        requires_tool=bool(preset.requires_tool),
         messages=messages,
     )
     log_event(
@@ -452,7 +441,8 @@ def _parse_annotations(
 def add_variant_endpoint(experiment_id: str, body: VariantInput) -> dict:
     experiment = _experiment_or_404(experiment_id)
     preset = _agent_preset_or_404(experiment.agent_id)
-    resolved = _resolve_variant(experiment.agent_id, preset, body, 0)
+    existing = ExperimentManager().list_variants(experiment.id)
+    resolved = _resolve_variant(experiment.agent_id, preset, body, len(existing))
     add_variant(
         experiment,
         label=resolved["label"],
@@ -643,6 +633,8 @@ def _run_variant(
     before = step_checkpoint(experiment, step.index, str(hist.id))
     if before is not None and before <= len(messages):
         messages = messages[:before]
+    # A retry must replay from where the transcript stood before this step.
+    before_count = len(messages)
     if step.mode == "buyer":
         messages.append({"role": "user", "content": step.text})
     turn = _run_turn(
@@ -667,7 +659,7 @@ def _run_variant(
             messages=messages, existing=raw,
         ),
     ))
-    record_step_progress(experiment, step.index, str(hist.id), before=before if before is not None else len(messages) - 2)
+    record_step_progress(experiment, step.index, str(hist.id), before=before if before is not None else before_count)
     return {"variantId": str(hist.id), "text": turn.text}
 
 
@@ -730,7 +722,7 @@ def _owned_run(run_id: str):
 @router.post("/api/agent/experiments/{experiment_id}/promote")
 def promote_variant_endpoint(experiment_id: str, body: PromoteInput) -> dict:
     experiment = _experiment_or_404(experiment_id)
-    hist = _variant_of(experiment, body.variantId)
+    hist = variant_of(experiment.id, body.variantId)
     content = parse_history_content(hist.content)
     pinned = content.pinned
     if pinned is None or not pinned.prompt:

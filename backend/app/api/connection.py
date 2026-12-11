@@ -18,6 +18,16 @@ from backend.app.shared.crm.sdk import LLMApiConfig
 _INTERNAL_SOURCE_FIELDS = frozenset({"source_mtime", "cache_time", "wal_frames_applied", "last_refresh_ms", "wal_pipeline"})
 
 
+def public_sync_status(status: dict) -> dict:
+    """The UI contract: merged sync state without internal diagnostics at any level."""
+    public = {key: value for key, value in status.items() if key not in _INTERNAL_SOURCE_FIELDS}
+    for key in ("source", "sync"):
+        nested = public.get(key)
+        if isinstance(nested, dict):
+            public[key] = {name: value for name, value in nested.items() if name not in _INTERNAL_SOURCE_FIELDS}
+    return public
+
+
 def _observe_crm(query: str, tables: set[str], parameters: tuple = ()) -> list[dict]:
     # SDK managers create tables and CRMAdapter runs migrations on construction.
     # Polling must leave those writes to explicit setup/synchronization paths.
@@ -74,7 +84,7 @@ def connection_snapshot() -> dict:
     directory["path"] = str(Path(directory["path"]).resolve()) if directory["path"] else ""
     account = context.to_dict()
     account["data_dir"] = str(Path(context.data_dir).resolve()) if context.data_dir else ""
-    source = dict(mw.sync_status())
+    source = public_sync_status(mw.sync_status())
     source["error_code"] = source.get("error_code") or None
     source["last_error"] = user_message(source["last_error"]) if source.get("last_error") else None
     archive_error = ""
@@ -85,9 +95,6 @@ def connection_snapshot() -> dict:
         archive_error = "无法读取所选卖家的 CRM 存档，请检查数据库配置后重试。"
     readable = bool(not archive_error and context.self_ali_id and (source["ready"] or archive))
     source["stale"] = bool(source.get("stale") or (archive and not source["ready"]))
-    # Internal sync diagnostics are not part of the UI contract; keep the
-    # snapshot to the fields the settings and chat pages actually consume.
-    source = {k: v for k, v in source.items() if k not in _INTERNAL_SOURCE_FIELDS}
     client = dict(get_client_status())
     client["detail"] = user_message(client["detail"])
     try:

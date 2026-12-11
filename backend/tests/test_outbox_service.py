@@ -59,7 +59,6 @@ def env(monkeypatch, tmp_path):
 
     monkeypatch.setattr(module.gui_session, "run_guarded", guard)
     monkeypatch.setattr(module.runner, "goto_contact", lambda target: (state.calls.append("goto") is None, "located"))
-    monkeypatch.setattr(module.runner, "capture_client_frame", lambda: pytest.fail("Sending must not capture confirmation screenshots"))
     monkeypatch.setattr(module.runner, "chat_input", lambda text, **kwargs: (state.calls.append("input") is None, "filled"))
     monkeypatch.setattr(module.runner, "submit_send", lambda: state.calls.append("click") or state.send_job)
     monkeypatch.setattr(module.runner, "wait_send", lambda job: (True, "clicked"))
@@ -206,7 +205,7 @@ def test_single_guard_navigation_input_and_durable_send_barrier(env, monkeypatch
         assert not running["may_have_sent"]
         assert running["baseline"] == {
             "origin": env.source["origin"], "ids": ["message:old"],
-            "checked_at": 999.0, "send_started_at": env.now, "sent_at": env.now,
+            "checked_at": 999.0, "sent_at": env.now,
         }
         assert text == " exact\r\ntext "
         env.calls.append("input")

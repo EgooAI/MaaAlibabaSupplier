@@ -21,7 +21,6 @@ from maa.tasker import Tasker
 from maa.toolkit import Toolkit
 
 from backend.app.shared.backend.account_context import account_lock
-from backend.app.shared.backend.gui_evidence import ClientFrame, frame_from_image
 from backend.app.shared.backend.maafw_nodes import DIAGNOSTIC_NODE_NAMES
 from backend.app.shared.backend.paste_text_action import PasteChatText
 from backend.app.shared.backend.paste_image_action import PasteChatImage
@@ -283,29 +282,6 @@ def run_node(entry: str, pipeline_override: dict | None = None) -> tuple[bool, s
         except Exception as exc:
             logger.opt(exception=True).error("MaaFW node execution failed")
             return False, str(exc)
-
-
-def capture_client_frame() -> ClientFrame:
-    """Capture with zero input inside run_guarded; failures never return old evidence.
-
-    The service owns timestamps, expiry and task-specific storage paths. This
-    function raises on failure; run_guarded reports it as (False, reason).
-    """
-    from backend.app.api.envelope import AppError
-    from backend.app.shared.backend import gui_session
-
-    with account_lock, _run_lock:
-        token = getattr(gui_session._active_session, "token", None)
-        if token is None:
-            raise AppError("Screenshot capture requires run_guarded.", status_code=409)
-        gui_session._validate_token(token)
-        job = _wait_native(_post_native(_tasker.controller.post_screencap))
-        # MaaFW's result getter reads cached_image even after a failed capture.
-        if not job.succeeded:
-            raise RuntimeError("Fresh client screenshot failed.")
-        frame = frame_from_image(job.get())
-        gui_session._validate_token(token)
-        return frame
 
 
 def goto_contact(contact_ref: str) -> tuple[bool, str]:

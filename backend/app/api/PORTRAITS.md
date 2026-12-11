@@ -150,7 +150,8 @@ rejected before any write.
 ## Export
 
 `POST /api/portraits/export` with `{conversationIds: number[]}` re-resolves
-visibility server-side, de-duplicates by `cid`, and returns:
+visibility server-side and de-duplicates by `cid`. The request takes 1 to 100
+conversation IDs and rejects a repeated ID with 422. It returns:
 
 ```ts
 {

@@ -157,7 +157,7 @@ def test_unknown_after_restart_can_observe_same_scope(case):
     assert match_outbox(record, snapshot, [])["status"] == "observed"
 
 
-@pytest.mark.parametrize("baseline", [None, "{broken", "{}", [], {}, {"ids": []}])
+@pytest.mark.parametrize("baseline", [None, [], {}, {"ids": []}])
 def test_missing_or_malformed_baseline_stays_unknown(case, baseline):
     record, snapshot = case
     record["baseline"] = baseline

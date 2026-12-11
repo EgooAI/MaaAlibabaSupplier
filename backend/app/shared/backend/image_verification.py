@@ -9,7 +9,7 @@ from backend.app.shared.backend.image_fetch import ImageFetchError, ImageUnavail
 from backend.app.shared.backend.account_context import AccountContext
 from backend.app.shared.backend.image_archive import get_image_archive
 from backend.app.shared.crm.identities import message_external_id
-from backend.app.shared.backend.send_verification import _baseline, _candidates, content_evidence
+from backend.app.shared.backend.send_verification import baseline_for_record, candidate_messages, content_evidence
 from backend.app.shared.image_content import decoded_identity
 
 
@@ -25,10 +25,10 @@ class ImageVerifier:
         for record in records:
             if record.get("message_kind") != "image" or record.get("status") not in ("verifying", "unknown"):
                 continue
-            baseline = _baseline(record)
+            baseline = baseline_for_record(record)
             if baseline is None or baseline["origin"] != snapshot.get("origin"):
                 continue
-            for message in _candidates(record, baseline, snapshot["messages"], match_content=False):
+            for message in candidate_messages(record, baseline, snapshot["messages"], match_content=False):
                 image = message.get("image")
                 if not image or content_evidence(record, message):
                     continue

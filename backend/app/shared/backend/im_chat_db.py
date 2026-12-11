@@ -46,6 +46,8 @@ def _basic_message_info(extension: str | None) -> dict[str, Any]:
         outer = json.loads(extension)
     except (TypeError, ValueError):
         return {}
+    if not isinstance(outer, dict):
+        return {}
 
     basic = outer.get("basicMessageInfo")
     if isinstance(basic, dict):
@@ -61,26 +63,8 @@ def _basic_message_info(extension: str | None) -> dict[str, Any]:
     return parsed if isinstance(parsed, dict) else {}
 
 
-def _is_system_message(extension: str | None) -> bool:
-    basic = _basic_message_info(extension)
-    if "systemMessage" in basic:
-        return basic["systemMessage"] is True
-    return bool(extension and _SYSTEM_MSG_RE.search(extension))
-
-
-def _is_auto_reply(extension: str | None) -> bool:
-    basic = _basic_message_info(extension)
-    if "autoReply" in basic:
-        return basic["autoReply"] is True
-    return bool(extension and _AUTO_REPLY_RE.search(extension))
-
-
-def _biz_id(extension: str | None, user_content_type: int | None) -> str:
-    """Business id that links a card message to its fetchcard body (inquiry cards)."""
-    if user_content_type != CARD_CONTENT_TYPE:
-        return ""
-    value = _basic_message_info(extension).get("bizId")
-    return str(value).strip() if isinstance(value, (str, int)) and not isinstance(value, bool) else ""
+def _message_flag(basic: dict, extension: str, key: str, pattern: re.Pattern) -> bool:
+    return basic[key] is True if key in basic else bool(pattern.search(extension))
 
 
 def open_readonly(db_path: Path) -> sqlite3.Connection:
@@ -128,6 +112,9 @@ def build_conversations(conn: sqlite3.Connection, self_ali_id: str) -> list[Cont
             contact = _contact_ali_id_from_cid(str(row["cid"]), self_ali_id)
             if not contact:
                 continue
+            extension = row["extension"] or ""
+            basic = _basic_message_info(extension)
+            biz_id = basic.get("bizId") if row["user_content_type"] == CARD_CONTENT_TYPE else None
             groups[contact].append(MessageRow(
                 table_name=table,
                 cid=str(row["cid"]),
@@ -137,9 +124,9 @@ def build_conversations(conn: sqlite3.Connection, self_ali_id: str) -> list[Cont
                 user_content_type=row["user_content_type"],
                 content_label=row["content_label"],
                 content=row["content"],
-                is_system=_is_system_message(row["extension"]),
-                is_auto_reply=_is_auto_reply(row["extension"]),
-                biz_id=_biz_id(row["extension"], row["user_content_type"]),
+                is_system=_message_flag(basic, extension, "systemMessage", _SYSTEM_MSG_RE),
+                is_auto_reply=_message_flag(basic, extension, "autoReply", _AUTO_REPLY_RE),
+                biz_id=str(biz_id).strip() if isinstance(biz_id, (str, int)) and not isinstance(biz_id, bool) else "",
             ))
 
     for messages in groups.values():

@@ -196,8 +196,8 @@ retention budget, seven-day age policy and 128-session limit. Only safely closed
 sessions are eligible for cleanup; OS leases protect live writers and permit
 recovery after process exit. Rotation occurs at quiescent operation boundaries.
 Active or unresolved native writers may exceed the budget; cached observations
-report this limitation and log-policy failures. Outbox confirmation images and
-business audit rows are outside this cleanup policy.
+report this limitation and log-policy failures. Business audit rows are outside
+this cleanup policy.
 
 Request IDs, queue IDs, outbox IDs/attempts, sync IDs and native runtime/job/session
 IDs link structured records. Nullable outbox origin fields survive restart;

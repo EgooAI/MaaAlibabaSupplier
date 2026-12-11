@@ -169,20 +169,20 @@ class Worker:
         finally:
             if is_worker:
                 observation.finish(error)
-            observation.exit("failed" if error is not None else None)
             with self._lock:
-                if self._activity is not None:
-                    self._activity.close()
-                    self._activity = None
-            if self._managed:
-                self.runtime._release(self)
+                observation.exit("failed" if error is not None else None)
+                if self._managed:
+                    self.runtime._release(self)
 
     def trigger(self):
         with self._lock:
-            if (self.stop_event.is_set() or self.runtime.closing
-                    or self._thread is not None and not self._thread.is_alive()):
-                raise RuntimeError(f"Worker {self.name} is stopping")
+            if (self._thread is None or self.stop_event.is_set() or self.runtime.closing
+                    or not self._thread.is_alive()):
+                raise RuntimeError(f"Worker {self.name} is not running")
             observation = self._observation
+            with observation.lock:
+                if observation.data["state"] in {"completed", "failed", "stopped"}:
+                    raise RuntimeError(f"Worker {self.name} is not running")
             if observation.data["kind"] == "schedule":
                 if not self._control and self._activity is None:
                     self._activity = self.runtime.activity(resets_idle=not self._resident)

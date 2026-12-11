@@ -259,11 +259,11 @@ that message time or source row IDs are reliable insertion/update cursors.
   conservative retry and unique local-message evidence claims.
 - `test_outbox_service.py` checks single-pass execution, baseline failure before any
   GUI input, the durable send barrier, transient database failures after clicks, safe
-  result-only retries and independent cleanup after shutdown failures.
-- `test_gui_evidence.py` checks fresh screenshot jobs, full-frame lossless PNG
-  encoding, stale-image rejection, and native send-only recognition using
-  synthetic frames. Stopping and posting the send job share an admission boundary;
-  tests pause before and after posting to verify that stop cannot admit a late send.
+  result-only retries and independent cleanup after shutdown failures. Stopping and
+  posting the send job share an admission boundary; tests pause before and after
+  posting to verify that stop cannot admit a late send.
+- `test_gui_evidence.py` checks the account guard across navigation, input and send,
+  and native send-only recognition using synthetic frames.
 - `test_source_messages.py` / `test_send_verification.py` check reader pins,
   complete baselines, strict source ownership, boundary-whitespace-tolerant text
   and exact sender matching, malformed extension data, duplicate candidates and

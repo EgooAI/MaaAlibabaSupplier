@@ -16,10 +16,7 @@ class StatusSnapshotTestCase(unittest.TestCase):
     def setUp(self) -> None:
         self.client = authenticate(TestClient(create_app()))
         self.addCleanup(self.client.close)
-        queue = mock.Mock()
-        queue.all_snapshots.return_value = []
         patchers = [
-            mock.patch.object(status_router, "get_task_queue", return_value=queue),
             mock.patch.object(status_router, "_last_node_result", None),
             mock.patch.object(status_router, "get_client_status", return_value={"connected": False, "window_generation": "", "detail": "test disconnected"}),
             mock.patch.object(

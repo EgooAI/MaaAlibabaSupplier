@@ -150,5 +150,4 @@ The new shared/crm/inbox_queries.py reads inbox scope inside its own SQLite
 read transactions (and customer_portrait_store.py does the same for portrait
 projections); no InboxStore, SDK, sync.py or sync_store.py public API change is
 required. A future public read-session exposure can replace these private calls
-without changing HTTP contracts. Stage 3 send/outbox/confirmation endpoints are
-unchanged.
+without changing HTTP contracts. Stage 3 send/outbox endpoints are unchanged.

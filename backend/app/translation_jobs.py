@@ -1,14 +1,9 @@
-"""Async translation jobs running on a dedicated worker queue.
+"""Async translation jobs on a dedicated queue.
 
-提交侧只入队并立即返回任务快照；LLM 调用由 ``translation`` 专用 worker 执行，
-期间不持有 ``account_lock``（长翻译不再阻塞账号路径请求和 GUI 任务）。译文写入
-全局 translate 缓存（md5 主键，不按账号 scope，跨 epoch 无数据串扰），因此入队
-时捕获的账号 epoch 仅用于任务开始前的取消判断，省去账号已切换后的无效 LLM 开销。
-
-带 conversationId 提交的 job 会先加载该会话的**全量**历史记录作为 LLM 上下文
-（已翻译与未翻译消息一律纳入），并为真正待翻译的文本一次性分配短哈希（已缓存
-文本的上下文行不带标记）。每个分片的 LLM 调用复用同一份上下文与哈希表，稳定
-前缀（对话记录 + 规则）一致，利于 LLM 提示词前缀缓存命中。
+Jobs run without the account lock, and the epoch captured at submission only
+cancels a job that has not started. Pending texts are chunked and share one
+conversation context and short-hash table. An empty submission returns a
+completed snapshot without entering the queue.
 """
 
 from __future__ import annotations
@@ -49,11 +44,10 @@ def submit_translation_job(
         if not _epoch_matches(expected_epoch):
             log_event("translation.cancelled")
             return False, "账号已切换，翻译任务已取消"
-        conversation = _conversation_context(conversation_id)
-        # 只为真正待翻译的文本分配短哈希：已缓存文本的上下文行不带标记。
         pending = [text for text in ordered if force or not translation_cached(text)]
         if not pending:
             return True, "没有需要翻译的内容"
+        conversation = _conversation_context(conversation_id, expected_epoch)
         annotate = assign_short_hashes(pending)
         failed = 0
         for start in range(0, len(pending), TRANSLATION_CHUNK_SIZE):
@@ -85,7 +79,7 @@ def translation_job(task_id: str) -> TaskSnapshot | None:
     return get_translation_queue().get(task_id)
 
 
-def _conversation_context(conversation_id: int | None) -> list[TranscriptLine] | None:
+def _conversation_context(conversation_id: int | None, expected_epoch: str | None) -> list[TranscriptLine] | None:
     """Full raw transcript rows for LLM context; None when unavailable (job still runs)."""
     if conversation_id is None:
         return None
@@ -96,7 +90,7 @@ def _conversation_context(conversation_id: int | None) -> list[TranscriptLine] |
     try:
         with account_lock:
             context = get_account_context()
-            if not context.self_ali_id:
+            if not context.self_ali_id or (expected_epoch and context.epoch != expected_epoch):
                 return None
             conv: Any = CRMAdapter().get_conversation_detail(context.self_ali_id, conversation_id)
         if conv is None or not conv.messages:

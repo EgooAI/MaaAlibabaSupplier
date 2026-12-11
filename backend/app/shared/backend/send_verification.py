@@ -3,7 +3,7 @@
 Persist baseline as a JSON object before the send action::
 
     {"origin": snapshot["origin"], "ids": [m["id"] for m in snapshot["messages"]],
-     "checked_at": snapshot["checked_at"], "sent_at": send_started_at}
+     "checked_at": snapshot["checked_at"], "sent_at": time.time()}
 
 Only a valid snapshot may become a baseline. sent_at is the immutable send-phase
 start time; if absent, record.created_at is the conservative fallback. Never use
@@ -37,20 +37,21 @@ def _timestamp(value: object) -> bool:
     return type(value) in (int, float) and math.isfinite(value) and value >= 0
 
 
-def _baseline(record: dict) -> dict | None:
+def baseline_for_record(record: dict) -> dict | None:
     baseline = record.get("baseline")
     if not isinstance(baseline, dict):
         return None
     origin, ids = baseline.get("origin"), baseline.get("ids")
+    sent_at = baseline.get("sent_at", record.get("created_at"))
     if (not isinstance(origin, dict)
             or any(not isinstance(origin.get(key), str) or not origin[key]
                    for key in ("seller", "data_dir", "source_path"))
             or origin["seller"] != record.get("seller") or origin["data_dir"] != record.get("data_dir")
             or not isinstance(ids, list) or any(not isinstance(mid, str) or not mid for mid in ids)
             or not _timestamp(baseline.get("checked_at"))
-            or not _timestamp(baseline.get("sent_at", record.get("created_at")))):
+            or not _timestamp(sent_at)):
         return None
-    return baseline
+    return {**baseline, "sent_at": sent_at}
 
 
 def _cid_key(cid: str) -> str:
@@ -86,14 +87,14 @@ def _same_image_pixels(first: dict, second: dict) -> bool:
             and all(left.get(key) == right.get(key) for key in ("width", "height", "pixel_sha256")))
 
 
-def _candidates(record: dict, baseline: dict, messages: list[dict], *, match_content=True) -> list[dict]:
+def candidate_messages(record: dict, baseline: dict, messages: list[dict], *, match_content=True) -> list[dict]:
     old_ids = set(baseline["ids"])
     seller, contact = record.get("seller"), record.get("contact_ali_id")
     cids = {
         f"{canonical_ali_id(seller)}-{canonical_ali_id(contact)}",
         f"{canonical_ali_id(contact)}-{canonical_ali_id(seller)}",
     }
-    sent_at = baseline.get("sent_at", record.get("created_at"))
+    sent_at = baseline["sent_at"]
     return [message for message in messages if (
         isinstance(message, dict) and isinstance(message.get("id"), str) and message["id"]
         and message["id"] not in old_ids
@@ -115,7 +116,7 @@ def match_outbox(record: dict, snapshot: dict, other_records: Iterable[dict]) ->
     scopes local evidence after restart. An unknown task never becomes verifying.
     """
     result = {"status": "unknown", "reason": "baseline_invalid", "evidence": {}}
-    baseline = _baseline(record)
+    baseline = baseline_for_record(record)
     if baseline is None:
         return result
     if (record.get("action") != "send" or record.get("may_have_sent") is not True
@@ -124,7 +125,7 @@ def match_outbox(record: dict, snapshot: dict, other_records: Iterable[dict]) ->
             or not isinstance(record.get("contact_ali_id"), str) or not record["contact_ali_id"]):
         result["reason"] = "task_not_verifiable"
         return result
-    sent_at = baseline.get("sent_at", record.get("created_at"))
+    sent_at = baseline["sent_at"]
     checked_at = snapshot.get("checked_at")
     waiting = "unknown" if record["status"] == "unknown" else "verifying"
     if _timestamp(checked_at) and checked_at > sent_at + 120:
@@ -136,7 +137,7 @@ def match_outbox(record: dict, snapshot: dict, other_records: Iterable[dict]) ->
             or checked_at < baseline["checked_at"] or not isinstance(snapshot.get("messages"), list)):
         result["reason"] = "snapshot_scope_or_time_mismatch"
         return result
-    candidates = _candidates(record, baseline, snapshot["messages"])
+    candidates = candidate_messages(record, baseline, snapshot["messages"])
     result["evidence"] = {
         "kind": "local_source_message", "origin": dict(snapshot["origin"]),
         "source_revision": snapshot.get("source_revision"), "checked_at": checked_at,
@@ -161,10 +162,10 @@ def match_outbox(record: dict, snapshot: dict, other_records: Iterable[dict]) ->
                 or not (content_evidence(other, candidate) or _same_image_pixels(other, record))
                 or other.get("contact_ali_id") != record["contact_ali_id"]):
             continue
-        other_baseline = _baseline(other)
+        other_baseline = baseline_for_record(other)
         # A possible send with missing evidence cannot be excluded as the cause.
         if other_baseline is None or (other_baseline["origin"] == baseline["origin"]
-                                     and _candidates(other, other_baseline, [candidate], match_content=False)):
+                                      and candidate_messages(other, other_baseline, [candidate], match_content=False)):
             result["reason"] = "ambiguous_send_attempts"
             return result
     result.update(status="observed", reason="local_message_observed", matched_message_id=candidate["id"])

@@ -12,7 +12,6 @@ EXECUTING_STATUSES = GUI_RISK_STATUSES | {"verifying"}
 
 # The service may still compensate these statuses after a failure or shutdown.
 COMPENSATABLE_STATUSES = NON_EXECUTING_STATUSES | GUI_RISK_STATUSES
-ACTIVE_COMPENSATABLE_STATUSES = COMPENSATABLE_STATUSES
 
 TRANSITIONS = {
     "queued": {"navigating", "failed", "cancelled"},

@@ -10,7 +10,6 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 
-from backend.app import diagnostics
 from backend.app.api import main
 from backend.app.shared.backend import execution_service as module
 from backend.tests.auth_client import authenticate
@@ -86,7 +85,7 @@ def service():
         instance.shutdown()
 
 
-def test_service_starts_disabled_and_each_instance_starts_disabled(service, monkeypatch):
+def test_service_starts_disabled_and_each_instance_starts_disabled(service):
     assert service.state()["enabled"] is False
     enable(service)
     assert service.state()["enabled"] is True
@@ -150,10 +149,26 @@ def test_duplicate_id_is_idempotent_and_conflicting_payload_is_rejected(service,
     wait_terminal(service, first["id"])
     again = submit(service, "print('first')")
     assert again["id"] == first["id"]
+    # A retried submission answers with the same detail the first one returned.
+    assert (again["script"], again["stdout"], again["stdout_offset"], again["stdout_total"]) == (
+        "print('first')", "first\n", 0, 6)
     assert len(seen) == 1
     with pytest.raises(module.ExecutionRejected) as conflict:
         submit(service, "print('different')")
     assert conflict.value.reason == "execution_duplicate_conflict"
+
+
+def test_repeated_switch_answers_with_the_complete_state(service, monkeypatch):
+    install_spawn(monkeypatch)
+    enabled = enable(service)
+
+    unchanged = service.set_enabled(True, generation=enabled["generation"])
+
+    assert unchanged == enabled
+    assert unchanged["start_token"] == enabled["start_token"]
+    with pytest.raises(module.ExecutionRejected) as stale:
+        service.set_enabled(True, generation=enabled["generation"] + 1)
+    assert stale.value.reason == "execution_generation_changed"
 
 
 def test_only_one_active_run_and_cancel_terminates_it(service, monkeypatch):

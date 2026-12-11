@@ -37,7 +37,7 @@
 
 ## 存储与日志
 
-运行记录写入 `backend/data/diagnostics/execution/`：`runs.json` 保存元数据，`<id>.py` 保存脚本，`<id>.stdout.txt` / `<id>.stderr.txt` 保存完整输出。它们不进入普通日志，也不受日志轮转影响，但仍受本功能的 20 条 / 24 小时清理约束。重启时未结束的任务标记为 `interrupted`，不自动重放。脚本输出可能包含敏感信息，仅保存在本机，经认证接口读取。
+运行记录写入 `backend/data/diagnostics/execution/`：`runs.json` 保存元数据，`<id>.py` 保存脚本，`<id>.stdout.txt` / `<id>.stderr.txt` 保存完整输出。它们不进入普通日志，也不受日志轮转影响，但仍受本功能的 20 条 / 24 小时清理约束；清理在服务启动和提交新任务时执行，长期运行且没有新提交时旧记录会继续保留。重启时未结束的任务标记为 `interrupted`，不自动重放。脚本输出可能包含敏感信息，仅保存在本机，经认证接口读取。
 
 普通日志只记录 `execution.switch`、`execution.submitted`、`execution.finished` 等结构化生命周期事件和固定原因码，不记录脚本正文或输出。诊断 ZIP 只包含开关与计数摘要，不打包脚本和原始输出。
 

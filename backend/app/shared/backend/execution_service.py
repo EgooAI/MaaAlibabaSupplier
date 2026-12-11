@@ -314,7 +314,6 @@ class ExecutionService:
                     if record["status"] in {"queued", "running"}:
                         record.update(status="interrupted", finished_at=now,
                                       error="restart_interrupted")
-                self._write_index_locked(records)
             for record in records:
                 self._runs[record["id"]] = record
             self._prune_locked(now)
@@ -461,19 +460,18 @@ class ExecutionService:
                 raise ExecutionRejected("execution_stopping")
             if type(enabled) is not bool or generation != self._generation:
                 raise ExecutionRejected("execution_generation_changed")
-            if self._enabled == enabled:
-                return self._state_locked()
-            self._generation += 1
-            self._enabled = enabled
-            active = self._active if not enabled else None
+            active = None
+            changed = self._enabled != enabled
+            if changed:
+                self._generation += 1
+                self._enabled = enabled
+                active = self._active if not enabled else None
         if active is not None:
             self._terminate(active, cancel_requested=True)
-        log_event("execution.switch", status="enabled" if enabled else "disabled")
+        if changed:
+            log_event("execution.switch", status="enabled" if enabled else "disabled")
+        # An unchanged switch still answers with the full state the UI stores.
         return self.state()
-
-    def _state_locked(self) -> dict:
-        return {"enabled": self._enabled, "generation": self._generation,
-                "active_run_id": self._active.run_id if self._active else None}
 
     # -- submission ------------------------------------------------------
 
@@ -506,7 +504,7 @@ class ExecutionService:
             if existing is not None:
                 if existing["script_sha256"] != digest or existing["timeout_s"] != timeout_s:
                     raise ExecutionRejected("execution_duplicate_conflict")
-                return dict(existing)
+                return self.get(run_id)
             if self._active is not None:
                 raise ExecutionRejected("execution_busy")
             now = time.time()
@@ -525,7 +523,6 @@ class ExecutionService:
             active = _Active(run_id)
             self._active = active
             self._prune_locked(now)
-            self._write_index_locked(list(self._runs.values()))
         try:
             from backend.app.background import get_background_runtime
 

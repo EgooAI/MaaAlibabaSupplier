@@ -58,7 +58,7 @@ task = runtime.schedule(
 
 - 主程序和独立 Maa Agent 入口最终调用 `shutdown_background()`，启动中途失败也执行清理。
 - 运行时先关闭新工作准入，再执行业务清理，最后通知剩余 worker 停止并等待。一个清理失败不会跳过其余清理，错误汇总为 `ExceptionGroup`。
-- `on_shutdown(name, callback, priority=...)` 注册业务清理。高优先级先执行，同优先级按注册顺序逆序执行。当前顺序为更新器 50、客户巡检 40、Outbox 30、GUI/翻译队列 20、同步服务 10，最后释放 MaaFW、Yak 和 receiver。子进程创建后立即注册清理，日志线程等待输出结束。
+- `on_shutdown(name, callback, priority=...)` 注册业务清理。高优先级先执行，同优先级按注册顺序逆序执行。业务清理使用正优先级，依赖的资源释放使用负优先级，最后释放 MaaFW、Yak 和 receiver；各模块在注册处声明自己的优先级。子进程创建后立即注册清理，日志线程等待输出结束。
 - Worker 使用干净的 Context，长期共享线程不会继承创建者的账号。账号相关工作必须显式捕获并校验上下文。Pool 则为每次提交复制 Context，任务及其 worker 内完成回调使用同一份上下文。
 - GUI 队列继续使用账号 epoch、窗口代次和执行锁进行实时校验。运行时的准入函数不能替代这些业务校验。
 
@@ -69,6 +69,7 @@ task = runtime.schedule(
 | IM 同步 | schedule + 单 worker CRM pool | 源快照合并、失败退避、提交版本与账号隔离 |
 | GUI / 翻译 | TaskQueue 的受管 Worker | FIFO、容量、任务快照、译文分片 |
 | Outbox | GUI 队列 + verifier schedule | 持久化状态、连续 GUI 操作、发送前屏障与本地证据 |
+| 图片归档 | 常驻 schedule + 双 worker pool | 来源版本核对、受控下载、按原账号提交资源 |
 | 客户巡检 | 定时 schedule | 活跃度抽样、GUI 守卫、跳转间隔与停止检查 |
 | Agent 实验 | 每个 run 一个 Worker | SDK 内变体并行、回合取消、结果持久化 |
 | 聊天建议预览 | 双 worker pool | 请求幂等、提示词与会话快照、可恢复结果、插入时建立采纳意图 |

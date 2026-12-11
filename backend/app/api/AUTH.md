@@ -2,7 +2,7 @@
 
 The application uses one deployment-specific fixed secret. Browsers submit its
 SHA-256 digest once to obtain a permanent opaque bearer token. There are no user
-accounts or roles. Existing seller epochs, GUI confirmations, and outbox guards
+accounts or roles. Existing seller epochs, GUI session guards, and outbox guards
 still apply after authentication.
 
 ## Provisioning

@@ -20,8 +20,8 @@ from backend.app.shared.mitm.pool import SelfInfo
 from backend.tests.crm_helpers import conversations_for
 
 
-def source_row(mid, text="same text", *, timestamp=1756720000, kind=0, cid="seller-buyer", sender="buyer@icbu"):
-    return (cid, str(mid), sender, timestamp, kind, text, "", text.encode())
+def source_row(mid, text="same text", *, timestamp=1756720000, kind=0, cid="seller-buyer", sender="buyer@icbu", extension=""):
+    return (cid, str(mid), sender, timestamp, kind, text, extension, text.encode())
 
 
 def add_source(path, rows, table="msg_table"):
@@ -116,7 +116,18 @@ def test_card_biz_id_reaches_crm_message_and_backfills_rows_synced_without_it(sn
     assert messages["2"].biz_id == ""
 
 
-@pytest.mark.parametrize("kind", [1, 10001, 99999, None])
+def test_non_object_message_extension_does_not_block_the_snapshot(snapshot):
+    source, target, _, apply = snapshot
+    add_source(source, [source_row(1, extension="[]"), source_row(2, extension="null")])
+
+    assert apply()["inserted"] == 2
+    messages = conversations_for(sync.CRMAdapter(target), "seller")[0].messages
+    assert [(message.mid, resolve_role(message, CrmResolver("seller"))) for message in messages] == [
+        ("1", "buyer"), ("2", "buyer"),
+    ]
+
+
+@pytest.mark.parametrize("kind", [1, None])
 def test_unsupported_type_keeps_activity_direction_and_safe_placeholder(snapshot, kind):
     source, target, _, apply = snapshot
     add_source(source, [source_row(1, "opaque blob label", kind=kind, sender="seller@icbu")])

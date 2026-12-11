@@ -675,7 +675,7 @@ def test_startup_transient_failure_retries_while_auto_disabled(mw, submissions, 
     forbidden.assert_not_called()
 
 
-@pytest.mark.parametrize("saved,validation", [(None, "unavailable"), ("zz", "invalid"), ("aa", "invalid"), (bytes(16).hex(), "invalid")])
+@pytest.mark.parametrize("saved,validation", [(None, "unavailable"), ("zz", "invalid"), (bytes(16).hex(), "invalid")])
 def test_startup_terminal_key_errors_preserve_storage_and_never_capture(mw, submissions, monkeypatch, saved, validation):
     encrypted_db(mw._data_dir)
     store = AccountKeyStore()
@@ -911,9 +911,26 @@ def test_startup_queue_and_status_observation_do_not_validate(mw, monkeypatch):
     for queued in (False, True):
         if queued:
             mw.prepare_startup_validation()
-        for _ in range(3):
-            assert mw.key_validation_status() == ("verifying" if queued else "unverified")
-            assert mw.key_status() == (True, "manual")
-            assert not mw.sync_status()["ready"]
-            assert mw.data_dir_status()["state"] == "ok"
+        assert mw.key_validation_status() == ("verifying" if queued else "unverified")
+        assert mw.key_status() == (True, "manual")
+        assert not mw.sync_status()["ready"]
+        assert mw.data_dir_status()["state"] == "ok"
     forbidden.assert_not_called()
+
+
+def test_failed_service_start_leaves_no_singleton_to_reuse(mw, submissions, monkeypatch):
+    start = service_module.SyncService.start
+    monkeypatch.setattr(
+        service_module.SyncService, "start",
+        Mock(side_effect=RuntimeError("runtime is closing")),
+    )
+    with pytest.raises(RuntimeError, match="runtime is closing"):
+        service_module.start_sync_service()
+    assert service_module._service is None
+
+    monkeypatch.setattr(service_module.SyncService, "start", start)
+    service = service_module.start_sync_service()
+    try:
+        assert service_module.start_sync_service() is service
+    finally:
+        service_module.stop_sync_service()

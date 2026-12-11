@@ -80,6 +80,7 @@ def test_create_from_text_keeps_the_starting_point_and_variants(client):
         {"label": "保存版"},
         {"label": "草稿版", "versionKind": "draft", "draft": {
             "prompt": "草稿提示词", "level": 0, "tools": ["reply_customer"],
+            "requires_tool": True,
         }},
     ])
     assert response.status_code == 200, response.text
@@ -96,6 +97,8 @@ def test_create_from_text_keeps_the_starting_point_and_variants(client):
     assert saved["type"] == "playground"
     assert draft["pinned"]["kind"] == "draft"
     assert draft["pinned"]["prompt"] == "草稿提示词"
+    # Each session records the tool requirement of the version it is pinned to.
+    assert [variant["requiresTool"] for variant in experiment["variants"]] == [False, True]
     # Every variant owns a real session row attached to the experiment.
     for variant in experiment["variants"]:
         hist = ChatHistoryManager().get_chat_history(int(variant["id"]))
@@ -382,11 +385,14 @@ def test_variants_can_be_added_and_removed_after_a_step(client, monkeypatch):
     assert [message["role"] for message in variants[1]["messages"]] == ["user"]
     assert variants[1]["messages"][0]["content"] == "第一句"
 
+    unlabelled = client.post(f"/api/agent/experiments/{experiment['id']}/variants", json={})
+    assert [variant["label"] for variant in unlabelled.json()["data"]["variants"]] == ["A", "后来者", "变体 3"]
+
     removed = client.delete(
         f"/api/agent/experiments/{experiment['id']}/variants/{variants[1]['id']}"
     )
     assert removed.status_code == 200, removed.text
-    assert [variant["label"] for variant in removed.json()["data"]["variants"]] == ["A"]
+    assert [variant["label"] for variant in removed.json()["data"]["variants"]] == ["A", "变体 3"]
     assert ChatHistoryManager().get_chat_history(int(variants[1]["id"])) is None
 
 
@@ -474,6 +480,28 @@ def test_a_step_cannot_be_replayed_into_the_same_transcript(client, monkeypatch)
     assert progress["0"]["variants"] == [experiment["variants"][0]["id"]]
     variant = client.get(f"/api/agent/experiments/{experiment['id']}").json()["data"]["variants"][0]
     assert [message["content"] for message in variant["messages"] if message["role"] == "user"] == ["第一句"]
+
+
+def test_forced_agent_step_replay_keeps_the_previous_steps(client, monkeypatch):
+    _captured_run(monkeypatch)
+    experiment = _create(client).json()["data"]
+    client.post(f"/api/agent/experiments/{experiment['id']}/steps",
+                json={"mode": "buyer", "text": "第一句"})
+    client.post(f"/api/agent/experiments/{experiment['id']}/steps",
+                json={"mode": "agent", "text": "", "label": "继续"})
+    base = f"/api/agent/experiments/{experiment['id']}/runs"
+    for step in (0, 1):
+        started = client.post(base, json={"stepIndex": step})
+        assert started.status_code == 200, started.text
+        _wait_for_run(client, started.json()["data"]["runId"])
+
+    forced = client.post(base, json={"stepIndex": 1, "force": True})
+    assert forced.status_code == 200, forced.text
+    _wait_for_run(client, forced.json()["data"]["runId"])
+
+    # An agent step appends one reply, so its checkpoint sits after step 0.
+    variant = client.get(f"/api/agent/experiments/{experiment['id']}").json()["data"]["variants"][0]
+    assert [message["content"] for message in variant["messages"]] == ["第一句", "回答:基准提示词", "回答:基准提示词"]
 
 
 def test_delete_experiment_removes_its_variants(client):

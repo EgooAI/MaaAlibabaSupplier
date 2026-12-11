@@ -335,8 +335,10 @@ def start_sync_service():
 
     with _service_lock:
         if _service is None:
-            _service = SyncService(get_im_db_middleware())
-            _service.start()
+            service = SyncService(get_im_db_middleware())
+            service.start()
+            # A failed start leaves no half-initialized service behind.
+            _service = service
         return _service
 
 

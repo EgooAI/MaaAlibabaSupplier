@@ -1,6 +1,7 @@
 """Captures a bound window without entering the GUI action queue."""
 
 from hashlib import sha256
+from dataclasses import dataclass
 from io import BytesIO
 
 from PIL import ImageGrab
@@ -8,7 +9,14 @@ from PIL import ImageGrab
 from backend.app.api.envelope import AppError
 from backend.app.shared.backend import maafw_runner as runner
 from backend.app.shared.backend.account_context import get_account_context
-from backend.app.shared.backend.gui_evidence import ClientFrame
+
+
+@dataclass(frozen=True)
+class ClientFrame:
+    png_bytes: bytes
+    sha256: str
+    width: int
+    height: int
 
 
 def capture_preview() -> ClientFrame:

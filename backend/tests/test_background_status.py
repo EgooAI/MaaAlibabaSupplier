@@ -116,9 +116,9 @@ def test_first_sweep_failures_are_visible_for_the_current_workspace(monkeypatch,
     observed = status._scoped_workers(context)["customer-sweep"]
     assert observed["context"] == context.to_dict()
     assert observed["last_error"] == "sweep_failed"
-    candidate = sweep.CustomerCandidate(1, "contact", 99.0)
-    monkeypatch.setattr(sweep, "select_candidates", lambda *args: [candidate])
-    monkeypatch.setattr(sweep, "sample_candidates", lambda *args, **kwargs: [candidate])
+    candidate = sweep.CustomerCandidate(1, "contact", 99.0, False)
+    monkeypatch.setattr(sweep, "select_candidates", lambda *args, **kwargs: [candidate])
+    monkeypatch.setattr(sweep, "sample_candidate_groups", lambda *args, **kwargs: [candidate])
     monkeypatch.setattr(sweep, "resolve_target", lambda *args: sweep.CustomerTarget(1, "contact", "login"))
     monkeypatch.setattr(sweep.gui_session, "capture_gui_session", Mock(side_effect=AppError("client offline", status_code=503)))
     service._run_once()

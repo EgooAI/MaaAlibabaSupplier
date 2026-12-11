@@ -313,6 +313,17 @@ def test_completed_worker_rejects_triggers(runtime):
         worker.trigger()
 
 
+def test_unstarted_schedule_rejects_triggers_without_reserving_install_activity(runtime):
+    worker = runtime.schedule("unstarted-schedule", lambda: None, delay=None)
+
+    with pytest.raises(RuntimeError, match="not running"):
+        worker.trigger()
+    worker.stop(timeout=WAIT)
+
+    assert runtime.begin_install()
+    runtime.end_install()
+
+
 def test_observation_is_passive_and_independent_of_lifecycle_locks(runtime, monkeypatch):
     from backend.app import background
 
@@ -840,11 +851,10 @@ def test_outbox_stop_during_start_cannot_miss_verifier(runtime, monkeypatch, tmp
             finally:
                 release.set()
             failure = starting.exception(timeout=WAIT)
-            assert failure is None or isinstance(failure, AppError)
+            # The stop request is set before initialize resumes, so start must refuse.
+            assert isinstance(failure, AppError)
             stopping.result(timeout=WAIT)
-        worker = service._thread
-        assert worker is None or worker.stop_event.is_set()
-        assert worker is None or worker.join(timeout=WAIT)
+        assert service._thread is None
     finally:
         release.set()
         if service._thread is not None:

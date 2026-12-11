@@ -4,7 +4,7 @@ Provides a clean interface that hides encryption semantics from consumers.
 Identity (self ali_id) comes solely from the manual selection in Settings;
 per-account AES keys live in the app database (auto-captured from the running
 AliWorkbench process or manually entered). The decrypted database is cached
-for a configurable TTL to avoid repeated decryption.
+for a short TTL to avoid repeated decryption.
 """
 
 from __future__ import annotations
@@ -679,7 +679,7 @@ class IMDBMiddleware:
         self._cache_time = now
         return True
 
-    def _replace_connection(self, cached: Path, ali_id: str) -> None:
+    def _replace_connection(self, cached: Path) -> None:
         old_conn = self._conn
         # Requests may refresh and reset on different threads; lifecycle is locked.
         conn = sqlite3.connect(cached.resolve().as_uri() + "?mode=ro", uri=True, check_same_thread=False)
@@ -695,12 +695,16 @@ class IMDBMiddleware:
         self._cached_db_path = cached
         self._cache_time = time.time()
 
-    def _note_success(self, elapsed_ms: float, wal_frames: int) -> None:
+    def _note_observed(self) -> None:
+        """A successful observation clears the failure state and its backoff."""
         self._last_observed_at = time.time()
         self._consecutive_failures = 0
         self._backoff_until = 0.0
         self._last_error = ""
         self._error_code = ""
+
+    def _note_success(self, elapsed_ms: float, wal_frames: int) -> None:
+        self._note_observed()
         self._last_refresh_ms = elapsed_ms
         self._wal_frames_applied = wal_frames
         self._source_revision += 1
@@ -744,10 +748,7 @@ class IMDBMiddleware:
             return self._cached_db_path is not None
 
         if self._is_source_fresh(db_path, now):
-            self._last_observed_at = time.time()
-            self._last_error = self._error_code = ""
-            self._backoff_until = 0.0
-            self._consecutive_failures = 0
+            self._note_observed()
             self._source_dirty = False
             return True
         self._source_dirty = True
@@ -778,7 +779,7 @@ class IMDBMiddleware:
             return self._cached_db_path is not None
 
         try:
-            self._replace_connection(built.path, ali_id)
+            self._replace_connection(built.path)
         except sqlite3.Error as exc:
             logger.opt(exception=True).error("Failed to open cached IM database")
             self._discard_build(built.path)

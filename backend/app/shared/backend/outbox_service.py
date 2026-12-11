@@ -22,7 +22,6 @@ from backend.app.shared.crm.outbox_store import OutboxConflict, OutboxStore
 from backend.app.shared.crm.image_attachment_store import ImageAttachmentStore
 from backend.app.shared.backend.image_verification import ImageVerifier
 from backend.app.shared.crm.outbox_state import (
-    ACTIVE_COMPENSATABLE_STATUSES,
     NON_EXECUTING_STATUSES,
     is_compensatable,
     is_gui_risk,
@@ -326,7 +325,7 @@ class OutboxService:
                     raise RuntimeError("Source baseline unavailable; no text was entered")
                 baseline = {
                     "origin": snapshot["origin"], "ids": sorted(message["id"] for message in snapshot["messages"]),
-                    "checked_at": snapshot["checked_at"], "send_started_at": None,
+                    "checked_at": snapshot["checked_at"],
                 }
 
             def act() -> tuple[bool, str]:
@@ -342,8 +341,7 @@ class OutboxService:
                 with self._condition:
                     self._accepting()
                     if baseline is not None:
-                        baseline["send_started_at"] = time.time()
-                        baseline["sent_at"] = baseline["send_started_at"]
+                        baseline["sent_at"] = time.time()
                     record = self._move(record, "running", baseline=baseline)
                 ok, reason = (runner.chat_image(record) if record.get("message_kind") == "image"
                               else runner.chat_input(record["content"], content_format=record["content_format"]))
@@ -478,7 +476,7 @@ class OutboxService:
                     self._condition.wait(max(0, deadline - time.monotonic()))
                 for record in tuple(self._active.values()):
                     try:
-                        if record["status"] in ACTIVE_COMPENSATABLE_STATUSES:
+                        if is_compensatable(record["status"]):
                             risky = is_gui_risk(record["status"])
                             self._move(record, "unknown" if risky else "failed",
                                        reason="shutdown_execution_uncertain")

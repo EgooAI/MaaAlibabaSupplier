@@ -26,7 +26,7 @@
 4. 绑定并启动 MITM Python receiver 线程（`MITM_RECEIVER_HOST/PORT`，默认 `127.0.0.1:8085`，仅允许回环地址），绑定失败时不启动 GUI；
 5. 启动 MaaFW 子进程：可执行文件固定为 `backend/assets/MaaPiCli.exe`（由 `tools/install_3_maafw.py` 安装），同目录的 `MaaUtils.dll` 用于定位项目，其他运行库通过子进程 PATH 从 `backend/deps/bin` 加载。框架和 Python 绑定固定为 5.14.3，MaaPiCli 使用该版本主包自带的程序；
 6. 启动 Yak MITM 代理（脚本 `backend/yak_mitm.yak`，默认 `127.0.0.1:8084`）。Yak 发现顺序：`YAK_EXECUTABLE` → PATH 上的 `yak` → `backend/.portable/yak/yak.exe`（`tools/install_4_yak.py` 的产物）；
-7. 启动 IM 同步、Outbox 核查和客户巡检服务，再启动 HTTP API（主线程阻塞，uvicorn，`MAA_API_HOST/PORT` 默认 `127.0.0.1:8000`，供 `frontend/` Next.js 反代 `/api/*`）。后台工作统一登记到运行时，退出或启动失败时按依赖顺序清理，等待已提交的 CRM 工作完成。
+7. 启动 IM 同步、Outbox 核查、图片归档和客户巡检服务，再启动 HTTP API（主线程阻塞，uvicorn，`MAA_API_HOST/PORT` 默认 `127.0.0.1:8000`，供 `frontend/` Next.js 反代 `/api/*`）。后台工作统一登记到运行时，退出或启动失败时按依赖顺序清理，等待已提交的 CRM 工作完成。
 
 ## 后台任务设计原则
 
@@ -45,9 +45,9 @@
 5. **统一空闲计时与安装互斥。** 一次性 Worker、队列、pool 和非驻留 schedule 在接收工作时占用准入，直到完成及回调结束。常驻线程显式标记 `resident=True`，常驻轮询的执行仍参与互斥，但不重置空闲时间。安装以同一把锁检查空闲并关闭准入，避免检查后又启动任务。`ready` 仍用于业务准入，返回 False 或抛出异常时保留待办并重试，不能代替安装互斥或业务校验。
 6. **明确上下文与完成边界。** 长期 Worker 使用干净的 Context，账号相关任务须显式捕获并校验原账号，避免继承创建者的身份。Pool 为每次提交复制 Context，任务及 worker 内的完成回调使用该上下文，等待覆盖完成回调。数据提交、GUI 操作完成与平台送达仍由业务分别确认，重启不自动重放 GUI 或模型任务。
 
-当前同步检查、Outbox 核查、客户巡检和自动更新使用定时 schedule。CRM 写入使用单 worker pool，实验运行、更新握手、receiver、子进程日志采集和 Maa Agent 等待使用受管 Worker。接口示例、关闭顺序与模块职责见 [后台任务接入说明](BACKGROUND.md)。
+当前同步检查、Outbox 核查、客户巡检和自动更新使用定时 schedule；图片归档使用定时 schedule，并由 worker pool 下载资源。CRM 写入使用单 worker pool，实验运行、更新握手、receiver、子进程日志采集和 Maa Agent 等待使用受管 Worker。接口示例、关闭顺序与模块职责见 [后台任务接入说明](BACKGROUND.md)。
 
-客户巡检服务按会话最新消息时间加权抽样当前卖家的客户，每轮最多 3 个，按 `login_id` 执行联系人搜索和跳转。仅在账号、Outbox 和 GUI 队列空闲时执行，每轮间隔 30 到 90 分钟；窗口上下文不可用时按 10 分钟重试，不做跳转后的数据核对。状态经 `/api/status` 的 `workers.customer-sweep` 观察。
+客户巡检服务只考虑过去 365 天内有消息的当前卖家客户，并按现有 D90 行为字段将其分为质量指数可计算和数据不足两组。两组分别按会话最新消息时间加权抽样，每组最多 3 个，合计最多 6 个；有效的 0 分归入可计算组。巡检按 `login_id` 执行联系人搜索和跳转。仅在账号、Outbox 和 GUI 队列空闲时执行，每轮间隔 30 到 90 分钟；窗口上下文不可用时按 10 分钟重试，不做跳转后的数据核对。状态经 `/api/status` 的 `workers.customer-sweep` 观察。
 
 系统状态页通过 `GET /api/status` 的 `background` 观察运行时、GUI/翻译任务、当前工作区的实验与 Outbox，以及更新进度。进程执行器计数与账号业务结果分别展示，准入阻塞、停止中、正常停止和失败使用不同状态。观察不启动工作，局部读取失败显示未知，网络失败保留带过期提示的最后快照。字段与页面生命周期见 [系统状态契约](api/STATUS.md)。
 
@@ -202,11 +202,11 @@ UI/业务以 `app.shared.crm` 为稳定入口：
 
 ## 日志与远程诊断
 
-应用日志和独立 Agent 日志分别写入 `backend/data/logs/api.log`、`agent.log`，采用 JSON 行格式。请求、后台队列、同步、outbox 和 Maa 原生任务通过关联字段连接；outbox 保存首次请求和账号代次，确认及重试保留各自的执行上下文。日志不是发送或送达凭证，记录缺失不能作为未执行的依据。成功且快速的读请求只进入运行时计数，写请求、错误响应和慢读各保留一条 `http.access` 记录；第三方 HTTP 客户端日志只保留警告及以上，子进程生命周期使用 `process.*` 事件。
+应用日志和独立 Agent 日志分别写入 `backend/data/logs/api.log`、`agent.log`，采用 JSON 行格式。请求、后台队列、同步、outbox 和 Maa 原生任务通过关联字段连接；outbox 保存首次请求和账号代次，重试保留各自的执行上下文。日志不是发送或送达凭证，记录缺失不能作为未执行的依据。成功且快速的读请求只进入运行时计数，写请求、错误响应和慢读各保留一条 `http.access` 记录；第三方 HTTP 客户端日志只保留警告及以上，子进程生命周期使用 `process.*` 事件。
 
-普通日志不记录业务正文、凭据或异常局部变量，异常保留类型和堆栈位置。应用及受管子进程日志按大小和日期轮转，并限制归档数量、体积和期限。Maa 原生文本日志保留在本机专属会话目录，属于敏感诊断资料；只在没有未完成原生任务的操作边界轮转，执行中的原生日志无法承诺严格实时大小上限。确认截图和业务审计不属于日志清理范围。
+普通日志不记录业务正文、凭据或异常局部变量，异常保留类型和堆栈位置。应用及受管子进程日志按大小和日期轮转，并限制归档数量、体积和期限。Maa 原生文本日志保留在本机专属会话目录，属于敏感诊断资料；只在没有未完成原生任务的操作边界轮转，执行中的原生日志无法承诺严格实时大小上限。业务审计不属于日志清理范围。
 
-状态页区分 TCP 可达、源库成功观测、历史手工识别和后台线程进展。超过 30 秒没有成功观察源库时显示过期，保留存档及已提交版本；翻译、AI 和退出请求失联时不会据此宣布完成或自动重试。MITM 每条命中路由都记录 `count`（含 0）与 `body_bytes`，fetchcard 空响应/解析失败也留痕，用于判断抓取链路与导航触发的是哪个 API。Yak 每 5 分钟上报 `yak.traffic_tick`（seen/matched，由 Python 补时间戳）以区分「客户端流量未走代理」与「无命中关键词」；sweep 每次手动运行记录 `card.sweep_selected`（targets）与逐目标 `card.sweep_target`（sid/导航结果/未解析与已解析数），有实际扫描时记录 `card.sweep_done`，状态快照保留上一轮计数，`/api/status` 的 `pools` 只读暴露 `user_info`/`product_cards`/`inquiry_cards` 数量（未初始化时不建立池）。
+状态页区分 TCP 可达、源库成功观测、历史手工识别和后台线程进展。超过 30 秒没有成功观察源库时显示过期，保留存档及已提交版本；翻译、AI 和退出请求失联时不会据此宣布完成或自动重试。MITM 每条命中路由都记录 `count`（含 0）与 `body_bytes`，fetchcard 空响应/解析失败也留痕，用于判断抓取链路与导航触发的是哪个 API。Yak 每 5 分钟上报 `yak.traffic_tick`（seen/matched，由 Python 补时间戳）以区分「客户端流量未走代理」与「无命中关键词」；客户巡检每轮记录 `customer.sweep_selected`（targets）与逐目标 `customer.sweep_target`（sid/导航结果），结束后记录 `customer.sweep_done`，状态快照保留上一轮计数，`/api/status` 的 `pools` 只读暴露 `user_info`/`product_cards`/`inquiry_cards` 数量（未初始化时不建立池）。
 
 开发机可经 `GET /api/app/diagnostics/download` 使用现有 Bearer token 拉取近期诊断 ZIP。接口覆盖固定关键日志来源、构建信息和被动运行摘要，不绑定所选卖家、不触发 GUI 或同步；文件经过脱敏且有读取、输出和并发上限。`manifest.json` 说明缺失、截断和省略，`runtime.json` 提供 worker 及原生日志状态。使用 `tools/pull_diagnostics.py` 下载并验证完整 ZIP，详见 [诊断接口说明](api/DIAGNOSTICS.md)。
 

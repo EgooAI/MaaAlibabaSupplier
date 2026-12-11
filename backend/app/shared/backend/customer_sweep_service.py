@@ -1,9 +1,4 @@
-"""Periodically visit active customers through the client's contact search.
-
-The sweep only selects conversations and navigates to them. It never checks
-whether the client refreshed card details or any other data. Newer
-conversations are sampled more often than older ones.
-"""
+"""Periodically samples and visits active customers through contact search."""
 
 from __future__ import annotations
 
@@ -21,14 +16,18 @@ from backend.app.api.envelope import AppError
 from backend.app.background import get_background_runtime
 from backend.app.shared.backend import gui_session, maafw_runner
 from backend.app.shared.backend.account_context import AccountContext, get_account_context
+from backend.app.shared.crm.customer_view import user_info_from_extra
 from backend.app.shared.crm.identities import session_key_prefix
-from backend.app.shared.crm.sdk import Message, SessionMeta
+from backend.app.shared.crm.sdk import Account, Message, SessionMeta
 from backend.app.shared.crm.sync import CRMAdapter
+from backend.app.shared.crm.views import resolve_contact_account
+from backend.app.shared.mitm.pool import UserInfo
 from backend.app.shared.utils.crm_time import coerce_epoch
 from backend.app.shared.utils.log_context import log_event
 from backend.app.task_queue import DEFAULT_QUEUE_NAME, TaskQueue
 
-CUSTOMER_SWEEP_MAX_TARGETS = 3
+CUSTOMER_SWEEP_ACTIVE_WINDOW_S = 365 * 24 * 60 * 60
+CUSTOMER_SWEEP_MAX_TARGETS_PER_GROUP = 3
 CUSTOMER_SWEEP_HALF_LIFE_S = 7 * 24 * 60 * 60
 CUSTOMER_SWEEP_DWELL_S = 10.0
 CUSTOMER_SWEEP_MIN_INTERVAL_S = 30 * 60
@@ -42,6 +41,7 @@ class CustomerCandidate:
     sid: int
     contact_ali_id: str
     last_created_at: float
+    quality_score_calculable: bool
 
 
 @dataclass(frozen=True)
@@ -57,24 +57,60 @@ class TargetOutcome:
     navigated: bool
 
 
-def select_candidates(adapter: CRMAdapter, self_ali_id: str) -> list[CustomerCandidate]:
-    """Return seller conversations with their latest message timestamp."""
+def customer_quality_score_is_calculable(user: UserInfo | None) -> bool:
+    """Applies the scoring prerequisites in frontend/docs/customer-quality.md."""
+    if user is None:
+        return False
+    values = (
+        user.product_view_count,
+        user.valid_inquiry_count,
+        user.valid_rfq_count,
+        user.login_days,
+        user.spam_inquiry_count,
+        user.blacklisted_count,
+    )
+    return (
+        all(0 <= value <= 2**53 - 1 for value in values)
+        and any(value > 0 for value in values)
+    )
+
+
+def select_candidates(
+    adapter: CRMAdapter, self_ali_id: str, *, now: float,
+) -> list[CustomerCandidate]:
+    """Return seller conversations active within a year and their quality-data state."""
     prefix = session_key_prefix(self_ali_id)
+    cutoff = now - CUSTOMER_SWEEP_ACTIVE_WINDOW_S
     with Session(adapter.engine) as session:
-        latest = {
-            sid: coerce_epoch(created_at)
-            for sid, created_at in session.exec(
-                select(Message.sid, func.max(Message.created_at)).group_by(Message.sid)
+        rows = session.exec(
+            select(SessionMeta, func.max(Message.created_at))
+            .join(Message, Message.sid == SessionMeta.sid)
+            .where(func.substr(SessionMeta.key, 1, len(prefix)) == prefix)
+            .group_by(SessionMeta.sid)
+        )
+        eligible = []
+        for meta, created_at in rows:
+            last_created_at = coerce_epoch(created_at)
+            if last_created_at > 0 and last_created_at >= cutoff:
+                eligible.append((meta, last_created_at))
+        account_ids = sorted({aid for meta, _ in eligible for aid in (meta.participants or [])})
+        accounts_by_aid = {}
+        for offset in range(0, len(account_ids), 900):
+            accounts = session.exec(
+                select(Account).where(Account.aid.in_(account_ids[offset:offset + 900]))
             ).all()
-        }
-        metas = session.exec(select(SessionMeta)).all()
-    candidates = [
-        CustomerCandidate(meta.sid, str(meta.key)[len(prefix):], latest[meta.sid])
-        for meta in metas
-        if meta.sid is not None
-        and str(meta.key or "").startswith(prefix)
-        and latest.get(meta.sid, 0.0) > 0
-    ]
+            accounts_by_aid.update({account.aid: account for account in accounts})
+
+        candidates = []
+        for meta, last_created_at in eligible:
+            contact = resolve_contact_account(list(meta.participants or []), accounts_by_aid)
+            user = user_info_from_extra(contact.extra if contact is not None else None)
+            candidates.append(CustomerCandidate(
+                meta.sid,
+                str(meta.key)[len(prefix):],
+                last_created_at,
+                customer_quality_score_is_calculable(user),
+            ))
     candidates.sort(key=lambda candidate: (candidate.last_created_at, candidate.sid))
     return candidates
 
@@ -108,14 +144,47 @@ def sample_candidates(
     return picked
 
 
+def sample_candidate_groups(
+    candidates: Sequence[CustomerCandidate],
+    *,
+    rng: random.Random,
+    now: float,
+    half_life_s: float = CUSTOMER_SWEEP_HALF_LIFE_S,
+) -> list[CustomerCandidate]:
+    """Samples each quality-data group independently, then mixes the visit order."""
+    picked = [
+        candidate
+        for quality_score_calculable in (True, False)
+        for candidate in sample_candidates(
+            [item for item in candidates if item.quality_score_calculable == quality_score_calculable],
+            CUSTOMER_SWEEP_MAX_TARGETS_PER_GROUP,
+            rng=rng,
+            now=now,
+            half_life_s=half_life_s,
+        )
+    ]
+    rng.shuffle(picked)
+    return picked
+
+
 def resolve_target(
     adapter: CRMAdapter, self_ali_id: str, candidate: CustomerCandidate,
 ) -> CustomerTarget | None:
-    conversation = adapter.get_conversation_detail(self_ali_id, candidate.sid)
-    if conversation is None:
-        return None
-    user = adapter.get_conversation_user_info(conversation)
-    login_id = (user.login_id if user and user.login_id else "").strip()
+    prefix = session_key_prefix(self_ali_id)
+    with Session(adapter.engine) as session:
+        meta = session.exec(
+            select(SessionMeta).where(
+                SessionMeta.sid == candidate.sid,
+                func.substr(SessionMeta.key, 1, len(prefix)) == prefix,
+                select(Message.sid).where(Message.sid == SessionMeta.sid).exists(),
+            )
+        ).first()
+        if meta is None:
+            return None
+        accounts = session.exec(select(Account).where(Account.aid.in_(meta.participants or []))).all()
+        contact = resolve_contact_account(list(meta.participants or []), {account.aid: account for account in accounts})
+        user = user_info_from_extra(contact.extra if contact is not None else None)
+    login_id = user.login_id.strip() if user else ""
     if not login_id:
         return None
     return CustomerTarget(candidate.sid, candidate.contact_ali_id, login_id)
@@ -253,12 +322,11 @@ class CustomerSweepService:
                       targets=None, visited=0)
         adapter = CRMAdapter()
         try:
-            candidates = select_candidates(adapter, context.self_ali_id)
+            now = self._clock()
+            candidates = select_candidates(adapter, context.self_ali_id, now=now)
             targets = [
                 target
-                for candidate in sample_candidates(
-                    candidates, CUSTOMER_SWEEP_MAX_TARGETS, rng=self._rng, now=self._clock(),
-                )
+                for candidate in sample_candidate_groups(candidates, rng=self._rng, now=now)
                 if (target := resolve_target(adapter, context.self_ali_id, candidate)) is not None
             ]
         finally:

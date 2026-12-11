@@ -15,10 +15,10 @@ def startup(monkeypatch):
     for name in ("load_workdir_env", "configure_logging", "ensure_system_agents_seeded",
                  "ensure_default_llm_levels_seeded", "_register_agent_runtime", "MaaFWProcess",
                  "_start_mitm_receiver", "_start_yak_mitm", "start_sync_service",
-                 "start_outbox_service", "start_customer_sweep_service", "run_api"):
+                 "start_outbox_service", "start_image_archive", "start_customer_sweep_service", "run_api"):
         mocks[name] = Mock()
         monkeypatch.setattr(main, name, mocks[name])
-    for name in ("stop_sync_service", "stop_outbox_service", "shutdown_task_queue"):
+    for name in ("stop_sync_service", "stop_outbox_service"):
         mocks[name] = Mock()
 
     def managed_start(name, cleanups):
@@ -29,7 +29,7 @@ def startup(monkeypatch):
         mocks[name].side_effect = start
 
     managed_start("start_sync_service", [(10, mocks["stop_sync_service"])])
-    managed_start("start_outbox_service", [(30, mocks["stop_outbox_service"]), (20, mocks["shutdown_task_queue"])])
+    managed_start("start_outbox_service", [(30, mocks["stop_outbox_service"])])
     managed_start("_start_mitm_receiver", [(-30, mocks["_start_mitm_receiver"].return_value.shutdown)])
     managed_start("_start_yak_mitm", [(-20, lambda: main._stop_yak(mocks["_start_yak_mitm"].return_value))])
     mocks["_start_yak_mitm"].return_value.poll.return_value = 0
@@ -85,6 +85,7 @@ def test_auth_validation_follows_dotenv_loading(monkeypatch, startup):
     monkeypatch.delenv("MAA_AUTH_SECRET_SHA256", raising=False)
     startup["load_workdir_env"].side_effect = lambda: monkeypatch.setenv("MAA_AUTH_SECRET_SHA256", "ab" * 32)
     main.main()
+    startup["start_image_archive"].assert_called_once()
     startup["run_api"].assert_called_once()
 
 
@@ -171,8 +172,8 @@ def test_yak_cannot_spawn_without_private_token(monkeypatch, tmp_path):
 
 
 @pytest.mark.parametrize("failures", [
-    {"outbox"}, {"queue"}, {"sync"}, {"maafw"}, {"yak"}, {"receiver"},
-    {"outbox", "queue", "sync", "maafw", "yak", "receiver"},
+    {"outbox"}, {"sync"}, {"maafw"}, {"yak"}, {"receiver"},
+    {"outbox", "sync", "maafw", "yak", "receiver"},
 ])
 def test_cleanup_attempts_all_services_including_receiver(monkeypatch, startup, failures):
     calls = []
@@ -185,7 +186,6 @@ def test_cleanup_attempts_all_services_including_receiver(monkeypatch, startup, 
         return run
 
     startup["stop_outbox_service"].side_effect = cleanup("outbox")
-    startup["shutdown_task_queue"].side_effect = cleanup("queue")
     startup["stop_sync_service"].side_effect = cleanup("sync")
     startup["MaaFWProcess"].return_value.stop.side_effect = cleanup("maafw")
     yak = startup["_start_yak_mitm"].return_value
@@ -197,7 +197,7 @@ def test_cleanup_attempts_all_services_including_receiver(monkeypatch, startup, 
     monkeypatch.setattr(main, "logger", logger)
     with pytest.raises(RuntimeError, match="original API failure"):
         main.main()
-    assert calls == ["outbox", "queue", "sync", "maafw", "yak", "receiver"]
+    assert calls == ["outbox", "sync", "maafw", "yak", "receiver"]
     assert logger.opt.call_count == len(failures)
 
 

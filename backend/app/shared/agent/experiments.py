@@ -64,15 +64,14 @@ def create_experiment(
     frozen_prefix: str,
     source: dict[str, Any],
     variants: list[dict[str, Any]],
-    requires_tool: bool,
     messages: list[dict[str, Any]] | None = None,
 ) -> tuple[Experiment, list[ChatHistory]]:
     """Create an experiment and one playground session per variant.
 
     ``variants`` entries are already-resolved pins: ``{"label": str, "pinned":
-    ChatHistoryPin}``. ``messages`` seeds every variant with turns that already
-    happened (used when an experiment continues an existing session); a new
-    experiment from a conversation or raw text starts empty.
+    ChatHistoryPin, "requires_tool": bool}``. ``messages`` seeds every variant with
+    turns that already happened (used when an experiment continues an existing
+    session); a new experiment from a conversation or raw text starts empty.
 
     The caller validates the pins; this only persists them.
     """
@@ -101,7 +100,7 @@ def create_experiment(
         hist = _new_variant(
             agent_id=agent_id, agent_name=agent_name, label=str(variant.get("label") or ""),
             pinned=variant.get("pinned"), frozen_prefix=frozen_prefix, source=source,
-            requires_tool=requires_tool,
+            requires_tool=bool(variant.get("requires_tool")),
             messages=list(messages or []),
         )
         histories.add_chat_history(hist)
@@ -185,7 +184,7 @@ def delete_variant(experiment: Experiment, session_id: str) -> None:
     merchant asked to compare fewer versions, and a detached row would linger in
     the playground history with no experiment to explain it.
     """
-    hist = _variant_of(experiment.id, session_id)
+    hist = variant_of(experiment.id, session_id)
     ExperimentManager().detach_variant(hist.id)
     ChatHistoryManager().delete_chat_history(hist.id)
 
@@ -321,7 +320,8 @@ def _lineage_messages(variants: list[ChatHistory]) -> list[dict[str, Any]]:
     return [message for message in common if message.get("role") == "user"]
 
 
-def _variant_of(experiment_id: int, session_id: str) -> ChatHistory:
+def variant_of(experiment_id: int, session_id: str) -> ChatHistory:
+    """The variant session, only when it belongs to this experiment."""
     try:
         raw_id = int(session_id)
     except (TypeError, ValueError):
@@ -478,5 +478,6 @@ __all__ = [
     "step_checkpoint",
     "step_progress",
     "update_annotations",
+    "variant_of",
     "variant_presets",
 ]

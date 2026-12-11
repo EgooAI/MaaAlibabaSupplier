@@ -165,14 +165,13 @@ def test_diagnostic_rejects_action_entries(client, monkeypatch, entry):
 def test_queue_full_persists_failed_outbox_without_gui_action(client, send_setup, blocked_queue, monkeypatch):
     from backend.app import task_queue
 
-    queue, _ = blocked_queue
     monkeypatch.setattr(task_queue, "TASK_QUEUE_MAXSIZE", 1)
     first = client.post("/api/conversations/1/messages", json={"content": "first", "action": "send", "idempotency_key": "first"})
     second = client.post("/api/conversations/1/messages", json={"content": "second", "action": "send", "idempotency_key": "second"})
-    assert first.status_code == 200
+    assert first.status_code == 200 and first.json()["data"]["outbox"]["status"] == "queued"
     assert second.status_code == 200
     assert second.json()["data"]["outbox"]["status"] == "failed"
-    assert len(queue.all_snapshots()) == 2
+    assert TaskQueue.observations()["pending"] == 1
     assert send_setup == []
 
 

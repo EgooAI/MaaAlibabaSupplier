@@ -6,6 +6,7 @@ from pydantic import BaseModel, Field
 from backend.app.api.envelope import AppError, api_error, ok, user_message
 from backend.app.api.account_scope import AccountRoute, request_epoch
 from backend.app.shared import contract
+from backend.app.shared.agent.translation import clean_texts
 from backend.app.shared.crm import get_translation
 from backend.app.shared.crm.translation_cache import get_translations
 from backend.app.task_queue import TaskSnapshot
@@ -37,17 +38,12 @@ def _job_payload(snapshot: TaskSnapshot) -> dict:
 
 @router.post("/api/messages/translations")
 def post_translations(body: RequestTranslationsInput) -> dict:
-    """Queue an async translation job; returns its snapshot immediately.
-
-    The LLM work runs on the dedicated translation worker without holding
-    ``account_lock``; results land in the shared translate cache and are read
-    back through the query endpoint or job polling.
-    """
+    """Returns a job snapshot. Polls report progress and cache queries return translations."""
     expected = request_epoch.get()
     try:
         snapshot = submit_translation_job(
             body.texts,
-            force=bool(body.force),
+            force=body.force,
             expected_epoch=expected,
             conversation_id=body.conversationId,
         )
@@ -63,14 +59,7 @@ def query_translations(body: TranslationQueryInput) -> dict:
     null 表示尚未缓存（或 Agent 判定为非常规消息）；空串是 NO_NEED 哨兵
     （已缓存、无需翻译）。
     """
-    texts: list[str] = []
-    seen: set[str] = set()
-    for raw in body.texts:
-        text = (raw or "").strip()
-        if text and text not in seen:
-            seen.add(text)
-            texts.append(text)
-    return ok({"translations": get_translations(texts)})
+    return ok({"translations": get_translations(clean_texts(body.texts))})
 
 
 @router.get("/api/messages/translations/jobs/{task_id}")
@@ -83,4 +72,4 @@ def get_translation_job(task_id: str) -> dict:
 
 @router.get("/api/messages/translations/{text}")
 def fetch_translation(text: str) -> dict:
-    return ok(get_translation((text or "").strip()))
+    return ok(get_translation(text.strip()))
